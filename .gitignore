@@ -1,0 +1,26 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Go / Server
+server/bin/
+*.db
+*.db-wal
+*.db-shm
+.env
+
+# Web
+web/node_modules/
+web/dist/
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+*.apk
+*.aab
+*.jks
+*.keystore
