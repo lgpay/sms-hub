@@ -14,6 +14,7 @@ import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 object SmsSender {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -38,14 +39,13 @@ object SmsSender {
         val action = "com.smshub.client.SMS_SENT.$taskId"
         val finished = AtomicBoolean(false)
         val remaining = AtomicInteger(parts.size)
-        @Volatile
-        var firstError = ""
+        val firstError = AtomicReference("")
         lateinit var timeoutRunnable: Runnable
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (resultCode != Activity.RESULT_OK && firstError.isEmpty()) {
-                    firstError = describeSmsError(resultCode)
+                if (resultCode != Activity.RESULT_OK) {
+                    firstError.compareAndSet("", describeSmsError(resultCode))
                 }
                 if (remaining.decrementAndGet() <= 0) {
                     finish()
@@ -59,10 +59,11 @@ object SmsSender {
                     appCtx.unregisterReceiver(this)
                 } catch (_: Exception) {
                 }
-                if (firstError.isEmpty()) {
+                val err = firstError.get()
+                if (err.isEmpty()) {
                     onResult(true, "")
                 } else {
-                    onResult(false, firstError)
+                    onResult(false, err)
                 }
             }
         }
