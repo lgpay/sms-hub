@@ -6,6 +6,8 @@ Thumbs.db
 
 # Go / Server
 server/bin/
+server/internal/webui/dist/*
+!server/internal/webui/dist/index.html
 *.db
 *.db-wal
 *.db-shm
@@ -14,6 +16,7 @@ server/bin/
 # Web
 web/node_modules/
 web/dist/
+*.tsbuildinfo
 
 # Android
 android/.gradle/

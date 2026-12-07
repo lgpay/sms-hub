@@ -1,0 +1,8 @@
+sms.example.com {
+    encode gzip
+
+    # Caddy 自动签发 HTTPS 证书并原生支持 wss:// WebSocket 与 SSE
+    reverse_proxy 127.0.0.1:8787 {
+        flush_interval -1
+    }
+}

@@ -1,0 +1,18 @@
+services:
+  sms-hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: sms-hub:latest
+    container_name: sms-hub
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PORT: "8787"
+      DATA_DIR: "/data"
+      ADMIN_USER: "admin"
+      ADMIN_PASSWORD: "change-this-strong-password"
+      TZ: "Asia/Shanghai"
+    volumes:
+      - ./data:/data

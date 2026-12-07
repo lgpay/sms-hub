@@ -1,0 +1,219 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/lgpay/sms-hub/server/internal/config"
+	"github.com/lgpay/sms-hub/server/internal/events"
+	"github.com/lgpay/sms-hub/server/internal/hub"
+	"github.com/lgpay/sms-hub/server/internal/model"
+	"github.com/lgpay/sms-hub/server/internal/store"
+)
+
+type stubDispatcher struct{}
+
+func (stubDispatcher) TestChannel(ctx context.Context, ch model.Channel) (*model.ForwardLog, error) {
+	return &model.ForwardLog{
+		ID:        "log-1",
+		ChannelID: ch.ID,
+		Status:    "success",
+		Response:  "ok",
+	}, nil
+}
+
+func setupAPITest(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	if _, _, err := st.EnsureAdminUser(context.Background(), "admin", "password123"); err != nil {
+		t.Fatalf("EnsureAdminUser: %v", err)
+	}
+
+	ev := events.NewBroker()
+	h := hub.New(st, nil, ev)
+	webFS := fstest.MapFS{
+		"index.html": {Data: []byte("<html>ok</html>")},
+	}
+	cfg := config.Config{Port: "8787", AdminUser: "admin", CookieSecure: "auto", SendTimeoutS: 1}
+	srv := NewServer(cfg, st, h, ev, stubDispatcher{}, webFS)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return srv, ts
+}
+
+func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
+	_, ts := setupAPITest(t)
+
+	// 1. Login rate limit after 10 bad attempts.
+	for i := 0; i < 10; i++ {
+		resp, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"admin","password":"bad"}`))
+		if err != nil {
+			t.Fatalf("login request failed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on bad login %d, got %d", i, resp.StatusCode)
+		}
+	}
+	resp429, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"admin","password":"password123"}`))
+	if err != nil {
+		t.Fatalf("429 check failed: %v", err)
+	}
+	_ = resp429.Body.Close()
+	if resp429.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on 11th attempt, got %d", resp429.StatusCode)
+	}
+
+	// Login from another IP header (resetting by using fresh client IP via X-Real-IP since loopback test peer).
+	loginReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/auth/login", strings.NewReader(`{"username":"admin","password":"password123"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("X-Real-IP", "198.51.100.22")
+	loginResp, err := http.DefaultClient.Do(loginReq)
+	if err != nil {
+		t.Fatalf("valid login failed: %v", err)
+	}
+	defer loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on valid login, got %d", loginResp.StatusCode)
+	}
+
+	var sessionCookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == "smshub_session" {
+			sessionCookie = c
+		}
+	}
+	if sessionCookie == nil || !sessionCookie.HttpOnly || sessionCookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("expected HttpOnly SameSite=Strict session cookie, got %+v", sessionCookie)
+	}
+
+	// 2. Admin creates a device and an API key.
+	doAdmin := func(method, path string, body any) *http.Response {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, &buf)
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(sessionCookie)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s failed: %v", method, path, err)
+		}
+		return r
+	}
+
+	devResp := doAdmin(http.MethodPost, "/api/admin/devices", map[string]any{"name": "MI 9"})
+	var devBody struct {
+		Device model.Device `json:"device"`
+		Token  string       `json:"token"`
+	}
+	_ = json.NewDecoder(devResp.Body).Decode(&devBody)
+	_ = devResp.Body.Close()
+	if devResp.StatusCode != http.StatusCreated || !strings.HasPrefix(devBody.Token, "dev_") {
+		t.Fatalf("create device failed: code=%d body=%+v", devResp.StatusCode, devBody)
+	}
+
+	keyResp := doAdmin(http.MethodPost, "/api/admin/api-keys", map[string]any{"name": "Ext"})
+	var keyBody struct {
+		APIKey model.APIKey `json:"api_key"`
+		Key    string       `json:"key"`
+	}
+	_ = json.NewDecoder(keyResp.Body).Decode(&keyBody)
+	_ = keyResp.Body.Close()
+	if keyResp.StatusCode != http.StatusCreated || !strings.HasPrefix(keyBody.Key, "sk_") {
+		t.Fatalf("create api key failed: code=%d body=%+v", keyResp.StatusCode, keyBody)
+	}
+
+	// 3. Verify strict isolation:
+	// - Session cookie must NOT access /api/v1/*
+	v1WithCookie := doAdmin(http.MethodGet, "/api/v1/devices", nil)
+	_ = v1WithCookie.Body.Close()
+	if v1WithCookie.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when using session cookie on /api/v1/devices, got %d", v1WithCookie.StatusCode)
+	}
+	// - Device token must NOT access /api/v1/* or /api/admin/*
+	for _, p := range []string{"/api/v1/devices", "/api/admin/devices"} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+p, nil)
+		req.Header.Set("Authorization", "Bearer "+devBody.Token)
+		r, _ := http.DefaultClient.Do(req)
+		_ = r.Body.Close()
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 when using device token on %s, got %d", p, r.StatusCode)
+		}
+	}
+	// - API key must NOT access /api/admin/*
+	adminWithKeyReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/admin/devices", nil)
+	adminWithKeyReq.Header.Set("Authorization", "Bearer "+keyBody.Key)
+	rAdminKey, _ := http.DefaultClient.Do(adminWithKeyReq)
+	_ = rAdminKey.Body.Close()
+	if rAdminKey.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when using API key on /api/admin/devices, got %d", rAdminKey.StatusCode)
+	}
+
+	// - API key CAN access /api/v1/devices
+	v1Req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/devices", nil)
+	v1Req.Header.Set("Authorization", "Bearer "+keyBody.Key)
+	v1Resp, _ := http.DefaultClient.Do(v1Req)
+	_ = v1Resp.Body.Close()
+	if v1Resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /api/v1/devices with API key, got %d", v1Resp.StatusCode)
+	}
+
+	// 4. Channel create + update preserves secret when blank.
+	chCreate := doAdmin(http.MethodPost, "/api/admin/channels", map[string]any{
+		"name":         "Hook",
+		"type":         "webhook",
+		"device_scope": "all",
+		"config": map[string]any{
+			"url":    "https://example.com/hook",
+			"secret": "real-hmac-secret",
+		},
+	})
+	var chBody struct {
+		Channel model.Channel `json:"channel"`
+	}
+	_ = json.NewDecoder(chCreate.Body).Decode(&chBody)
+	_ = chCreate.Body.Close()
+	if chCreate.StatusCode != http.StatusCreated {
+		t.Fatalf("create channel failed: %d", chCreate.StatusCode)
+	}
+	var wcfg model.WebhookConfig
+	_ = json.Unmarshal(chBody.Channel.Config, &wcfg)
+	if wcfg.Secret != model.SecretMask {
+		t.Fatalf("expected masked secret in response, got %q", wcfg.Secret)
+	}
+
+	// Update leaving secret blank retains real secret.
+	chUpdate := doAdmin(http.MethodPut, "/api/admin/channels/"+chBody.Channel.ID, map[string]any{
+		"name": "Hook Renamed",
+		"config": map[string]any{
+			"url":    "https://example.com/hook2",
+			"secret": "",
+		},
+	})
+	var chUpdated struct {
+		Channel model.Channel `json:"channel"`
+	}
+	_ = json.NewDecoder(chUpdate.Body).Decode(&chUpdated)
+	_ = chUpdate.Body.Close()
+	if chUpdate.StatusCode != http.StatusOK {
+		t.Fatalf("update channel failed: %d", chUpdate.StatusCode)
+	}
+	_ = json.Unmarshal(chUpdated.Channel.Config, &wcfg)
+	if wcfg.Secret != model.SecretMask || wcfg.URL != "https://example.com/hook2" {
+		t.Fatalf("expected retained masked secret and updated url, got %+v", wcfg)
+	}
+}
