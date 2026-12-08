@@ -82,6 +82,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/admin/devices/{id}", s.requireAdmin(s.handleDeleteDevice))
 
 	s.mux.HandleFunc("GET /api/admin/messages", s.requireAdmin(s.handleListMessages))
+	s.mux.HandleFunc("DELETE /api/admin/messages/{id}", s.requireAdmin(s.handleDeleteMessage))
+	s.mux.HandleFunc("POST /api/admin/messages/batch-delete", s.requireAdmin(s.handleBatchDeleteMessages))
 
 	s.mux.HandleFunc("GET /api/admin/channels", s.requireAdmin(s.handleListChannels))
 	s.mux.HandleFunc("POST /api/admin/channels", s.requireAdmin(s.handleCreateChannel))
@@ -643,6 +645,46 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		"limit":  limit,
 		"offset": offset,
 	})
+}
+
+func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	deleted, err := s.store.DeleteMessagesByIDs(r.Context(), []string{id})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if deleted == 0 {
+		writeError(w, http.StatusNotFound, "message not found")
+		return
+	}
+	if s.events != nil {
+		s.events.Publish("messages.synced", map[string]any{"deleted": deleted})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
+}
+
+func (s *Server) handleBatchDeleteMessages(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > 1000 {
+		writeError(w, http.StatusBadRequest, "ids must contain between 1 and 1000 items")
+		return
+	}
+	deleted, err := s.store.DeleteMessagesByIDs(r.Context(), req.IDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if deleted > 0 && s.events != nil {
+		s.events.Publish("messages.synced", map[string]any{"deleted": deleted})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
 
 // --- Channels & Logs ---

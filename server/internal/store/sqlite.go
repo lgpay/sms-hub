@@ -900,6 +900,51 @@ func (s *Store) SetMaxRetainedMessages(ctx context.Context, maxCount int) (int, 
 	return s.PruneMessages(ctx, maxCount)
 }
 
+// DeleteMessagesByIDs deletes messages matching any of the provided IDs and returns the deleted count.
+func (s *Store) DeleteMessagesByIDs(ctx context.Context, ids []string) (int, error) {
+	cleaned := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		trimmed := strings.TrimSpace(id)
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := seen[trimmed]; exists {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		cleaned = append(cleaned, trimmed)
+	}
+	if len(cleaned) == 0 {
+		return 0, nil
+	}
+
+	const chunkSize = 500
+	totalDeleted := 0
+	for start := 0; start < len(cleaned); start += chunkSize {
+		end := start + chunkSize
+		if end > len(cleaned) {
+			end = len(cleaned)
+		}
+		chunk := cleaned[start:end]
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		res, err := s.db.ExecContext(ctx,
+			fmt.Sprintf(`DELETE FROM messages WHERE id IN (%s)`, placeholders),
+			args...,
+		)
+		if err != nil {
+			return totalDeleted, err
+		}
+		affected, _ := res.RowsAffected()
+		totalDeleted += int(affected)
+	}
+	return totalDeleted, nil
+}
+
 // --- Channels ---
 
 func scanChannel(scanner interface{ Scan(...any) error }) (*model.Channel, error) {

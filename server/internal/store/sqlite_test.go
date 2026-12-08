@@ -271,4 +271,13 @@ func TestStoreChannelFilterAndRetention(t *testing.T) {
 	if items[0].Body != "msg 5" || items[1].Body != "msg 4" {
 		t.Fatalf("expected newest 2 messages retained, got %q, %q", items[0].Body, items[1].Body)
 	}
+
+	deleted, err := st.DeleteMessagesByIDs(ctx, []string{items[0].ID, items[0].ID, "nonexistent"})
+	if err != nil || deleted != 1 {
+		t.Fatalf("DeleteMessagesByIDs expected deleted=1, got %d err=%v", deleted, err)
+	}
+	itemsAfter, totalAfter, err := st.ListMessages(ctx, model.MessageFilter{DeviceID: dev.ID, Limit: 20})
+	if err != nil || totalAfter != 1 || len(itemsAfter) != 1 || itemsAfter[0].ID != items[1].ID {
+		t.Fatalf("expected only %s left after delete, got total=%d items=%+v err=%v", items[1].ID, totalAfter, itemsAfter, err)
+	}
 }

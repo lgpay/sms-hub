@@ -101,6 +101,15 @@ export const api = {
       `/api/admin/messages?${sp.toString()}`
     )
   },
+  deleteMessage: (id: string) =>
+    request<{ ok: boolean; deleted: number }>(`/api/admin/messages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  batchDeleteMessages: (ids: string[]) =>
+    request<{ ok: boolean; deleted: number }>('/api/admin/messages/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
 
   listChannels: () => request<{ items: Channel[] }>('/api/admin/channels'),
   createChannel: (payload: {

@@ -414,4 +414,45 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	if chFilterResp.StatusCode != http.StatusCreated || !chFilterBody.Channel.Filter.OnlyOTP || len(chFilterBody.Channel.Filter.ExcludeKeywords) != 1 {
 		t.Fatalf("create filtered channel unexpected: code=%d ch=%+v", chFilterResp.StatusCode, chFilterBody.Channel)
 	}
+
+	// 8. Admin single and batch message deletion.
+	_ = doAdmin(http.MethodPut, "/api/admin/settings", map[string]any{"max_retained_messages": 100}).Body.Close()
+	for _, cid := range []string{"del-1", "del-2", "keep-3"} {
+		r := doDevice("/api/device/sms", model.SMSReceivedPayload{
+			ClientMsgID: cid,
+			Slot:        1,
+			Address:     "10086",
+			Body:        "delete test " + cid,
+			ReceivedAt:  1796635000000,
+		})
+		_ = r.Body.Close()
+	}
+	listMsgResp := doAdmin(http.MethodGet, "/api/admin/messages?limit=10", nil)
+	var listMsgBody struct {
+		Items []model.Message `json:"items"`
+	}
+	_ = json.NewDecoder(listMsgResp.Body).Decode(&listMsgBody)
+	_ = listMsgResp.Body.Close()
+	if len(listMsgBody.Items) < 3 {
+		t.Fatalf("expected at least 3 messages before delete, got %d", len(listMsgBody.Items))
+	}
+
+	singleDel := doAdmin(http.MethodDelete, "/api/admin/messages/"+listMsgBody.Items[0].ID, nil)
+	_ = singleDel.Body.Close()
+	if singleDel.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE /api/admin/messages/{id} failed: %d", singleDel.StatusCode)
+	}
+
+	batchDel := doAdmin(http.MethodPost, "/api/admin/messages/batch-delete", map[string]any{
+		"ids": []string{listMsgBody.Items[1].ID},
+	})
+	var batchDelBody struct {
+		OK      bool `json:"ok"`
+		Deleted int  `json:"deleted"`
+	}
+	_ = json.NewDecoder(batchDel.Body).Decode(&batchDelBody)
+	_ = batchDel.Body.Close()
+	if batchDel.StatusCode != http.StatusOK || !batchDelBody.OK || batchDelBody.Deleted != 1 {
+		t.Fatalf("POST /api/admin/messages/batch-delete unexpected: code=%d body=%+v", batchDel.StatusCode, batchDelBody)
+	}
 }
