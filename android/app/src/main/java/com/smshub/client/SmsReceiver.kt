@@ -7,15 +7,18 @@ import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.Executors
 
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
 
+        val appCtx = context.applicationContext
+        if (!AppConfig(appCtx).receiveEnabled) return
+
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (msgs.isNullOrEmpty()) return
 
-        val appCtx = context.applicationContext
         val extras = intent.extras
         val subId = extras?.let {
             val candidates = intArrayOf(
@@ -75,6 +78,24 @@ class SmsReceiver : BroadcastReceiver() {
             LogStore.append(appCtx, "收到短信 [SIM$slot] $address (${body.length}字)")
         }
 
-        GatewayService.notifyNewSms(appCtx)
+        if (GatewayService.latestSnapshot.running) {
+            GatewayService.notifyNewSms(appCtx)
+        } else {
+            val pending = goAsync()
+            pushExecutor.execute {
+                try {
+                    val ok = HttpPusher.flushOfflineQueue(appCtx)
+                    if (!ok) {
+                        SmsFlushJobService.schedule(appCtx)
+                    }
+                } finally {
+                    pending.finish()
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val pushExecutor = Executors.newSingleThreadExecutor()
     }
 }

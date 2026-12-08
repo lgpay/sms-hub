@@ -553,6 +553,61 @@ func (s *Store) UpdateDeviceHeartbeat(ctx context.Context, id string, p model.He
 	return s.GetDevice(ctx, id)
 }
 
+// UpdateDevicePushMetadata updates device info from an HTTP push ping without marking the device WS-online.
+func (s *Store) UpdateDevicePushMetadata(ctx context.Context, id string, p model.HelloPayload) (*model.Device, error) {
+	dev, err := s.GetDevice(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	modelName := dev.Model
+	if strings.TrimSpace(p.Model) != "" {
+		modelName = strings.TrimSpace(p.Model)
+	}
+	androidVer := dev.AndroidVersion
+	if strings.TrimSpace(p.AndroidVersion) != "" {
+		androidVer = strings.TrimSpace(p.AndroidVersion)
+	}
+	appVer := dev.AppVersion
+	if strings.TrimSpace(p.AppVersion) != "" {
+		appVer = strings.TrimSpace(p.AppVersion)
+	}
+	battery := dev.BatteryLevel
+	charging := dev.IsCharging
+	if p.BatteryLevel >= 0 {
+		battery = p.BatteryLevel
+		charging = p.IsCharging
+	}
+	mergedSims := dev.Sims
+	if p.Sims != nil {
+		mergedSims = mergeSimAliases(dev.Sims, p.Sims)
+	}
+	simsBytes, _ := json.Marshal(mergedSims)
+	chargingInt := 0
+	if charging {
+		chargingInt = 1
+	}
+	now := time.Now().UnixMilli()
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE devices
+		 SET model = ?, android_version = ?, app_version = ?, battery_level = ?,
+		     is_charging = ?, sims_json = ?, last_seen_at = ?
+		 WHERE id = ?`,
+		modelName, androidVer, appVer, battery,
+		chargingInt, string(simsBytes), now, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDevice(ctx, id)
+}
+
+// TouchDeviceLastSeen updates last_seen_at on HTTP push activity without changing online flag.
+func (s *Store) TouchDeviceLastSeen(ctx context.Context, id string) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.ExecContext(ctx, `UPDATE devices SET last_seen_at = ? WHERE id = ?`, now, id)
+	return err
+}
+
 // SetDeviceOnline updates a device's online flag and last_seen_at timestamp.
 func (s *Store) SetDeviceOnline(ctx context.Context, id string, online bool) error {
 	onlineInt := 0

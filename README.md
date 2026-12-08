@@ -41,14 +41,14 @@ Android 长连接端点为 `wss://<your-domain>/ws/device`，请将服务置于 
 
 ## Android 手机端接入步骤
 
-1. 从 GitHub Actions (`sms-hub-android-debug`) 下载并安装 APK（或本地用 Android Studio / Gradle 构建 `android/`）。
+1. 从 GitHub Releases 或 GitHub Actions (`sms-hub-android-debug`) 下载并安装 APK（或本地用 Android Studio / Gradle 构建 `android/`）。
 2. 登录 Web 控制台 → **设备管理** → **新增设备**，复制一次性生成的 `Device Token`（形如 `dev_...`）。
-3. 打开手机端 **sms-hub App**：
-   - 点击 **一键授予所需权限**（收发/读取短信、读取电话状态、通知）；
+3. 打开手机端 **sms-hub App**（默认 **纯收信极省电模式**：无常驻后台与心跳，仅在收到短信时通过 HTTPS `POST /api/device/sms` 单次推送，断网时由系统 `JobScheduler` 恢复网络后自动补推）：
+   - 点击 **一键授予短信与双卡权限**（接收短信、读取短信、读取电话状态）；
    - 填写服务器地址（如 `https://sms.example.com`，内网联调支持 `http://...`）；
    - 填入 `Device Token`；
-   - 点击 **保存并启动服务**，确认状态卡片显示 `已连接` 且正确识别 `SIM1` / `SIM2`。
-4. 建议在手机系统设置中将 sms-hub 设为「电池无限制 / 允许后台运行」，避免厂商省电策略杀后台。
+   - 点击 **保存配置并测试连接**，确认返回设备名称且识别出 `SIM1` / `SIM2`。
+4. 如需从网页远程选卡发短信，可在 App 内按需打开 **开启远程发短信常驻服务**（开启 `wss://` 长连接）；若仅接收转发短信则无需开启，也无需后台保活白名单。
 
 ---
 

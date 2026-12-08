@@ -15,6 +15,15 @@ class SmsHubUnitTest {
     }
 
     @Test
+    fun buildHttpApiUrlHandlesSchemesAndPaths() {
+        assertEquals("https://sms.lgkit.cn/api/device/sms", SmsParser.buildHttpApiUrl("https://sms.lgkit.cn/", "/api/device/sms"))
+        assertEquals("http://127.0.0.1:8787/api/device/ping", SmsParser.buildHttpApiUrl("http://127.0.0.1:8787", "/api/device/ping"))
+        assertEquals("https://sms.lgkit.cn/api/device/sync", SmsParser.buildHttpApiUrl("wss://sms.lgkit.cn/ws/device", "/api/device/sync"))
+        assertEquals("https://sms.lgkit.cn/api/device/sms", SmsParser.buildHttpApiUrl("sms.lgkit.cn", "api/device/sms"))
+        assertNull(SmsParser.buildHttpApiUrl("   ", "/api/device/sms"))
+    }
+
+    @Test
     fun computeReconnectBackoffMatchesSpec() {
         assertEquals(2_000L, SmsParser.computeReconnectDelayMs(0))
         assertEquals(5_000L, SmsParser.computeReconnectDelayMs(1))

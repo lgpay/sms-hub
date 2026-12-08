@@ -43,6 +43,11 @@
                 android:value="Persistent WebSocket connection for dual-SIM SMS gateway relay and remote sending" />
         </service>
 
+        <service
+            android:name=".SmsFlushJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".SmsReceiver"
             android:enabled="true"

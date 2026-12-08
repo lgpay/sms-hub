@@ -35,7 +35,7 @@
                 android:id="@+id/tvConnectionStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="连接状态：未启动"
+                android:text="运行模式：纯收信极省电模式（无常驻后台）"
                 android:textColor="#1E293B"
                 android:textSize="14sp"
                 android:layout_marginBottom="6dp" />
@@ -53,7 +53,7 @@
                 android:id="@+id/tvQueueCount"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="离线待补推队列：0 条"
+                android:text="待补推短信队列：0 条"
                 android:textColor="#475569"
                 android:textSize="13sp"
                 android:layout_marginBottom="10dp" />
@@ -62,7 +62,7 @@
                 android:id="@+id/btnGrantPermissions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="一键授予所需权限" />
+                android:text="一键授予短信与双卡权限" />
         </LinearLayout>
 
         <!-- Config Card -->
@@ -117,17 +117,31 @@
                 android:layout_marginBottom="10dp" />
 
             <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switchAutoStart"
+                android:id="@+id/switchReceiveEnabled"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="开机自动启动长连接服务"
-                android:layout_marginBottom="12dp" />
+                android:text="启用短信自动接收并推送（无常驻后台）"
+                android:layout_marginBottom="10dp" />
 
             <Button
-                android:id="@+id/btnToggleService"
+                android:id="@+id/btnSaveAndTest"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="保存并启动服务" />
+                android:text="保存配置并测试连接"
+                android:layout_marginBottom="8dp" />
+
+            <Button
+                android:id="@+id/btnSyncHistory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="手动同步最近 50 条短信"
+                android:layout_marginBottom="10dp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchRemoteSend"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="开启远程发短信常驻服务（按需开启，较耗电）" />
         </LinearLayout>
 
         <!-- Logs Card -->

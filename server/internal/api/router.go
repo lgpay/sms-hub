@@ -66,9 +66,12 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) registerRoutes() {
-	// Health & WS Device endpoint
+	// Health & Device endpoints (WS + Push-only HTTP)
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /ws/device", s.hub.ServeWS)
+	s.mux.HandleFunc("POST /api/device/ping", s.requireDevice(s.handleDevicePing))
+	s.mux.HandleFunc("POST /api/device/sms", s.requireDevice(s.handleDevicePushSMS))
+	s.mux.HandleFunc("POST /api/device/sync", s.requireDevice(s.handleDevicePushSync))
 
 	// Auth endpoints
 	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
@@ -127,6 +130,7 @@ type ctxKey string
 const (
 	ctxUserKey    ctxKey = "admin_user"
 	ctxSessionKey ctxKey = "session_hash"
+	ctxDeviceKey  ctxKey = "device"
 )
 
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
@@ -164,6 +168,23 @@ func (s *Server) requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) requireDevice(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rawToken := auth.ExtractBearer(r)
+		if rawToken == "" {
+			writeError(w, http.StatusUnauthorized, "missing device token")
+			return
+		}
+		dev, err := s.store.GetDeviceByTokenHash(r.Context(), auth.HashToken(rawToken))
+		if err != nil || !dev.Enabled {
+			writeError(w, http.StatusUnauthorized, "invalid or disabled device token")
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxDeviceKey, dev)
+		next(w, r.WithContext(ctx))
+	}
+}
+
 func (s *Server) isCookieSecure(r *http.Request) bool {
 	switch s.cfg.CookieSecure {
 	case "true", "1", "yes":
@@ -179,6 +200,75 @@ func (s *Server) isCookieSecure(r *http.Request) bool {
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDevicePing(w http.ResponseWriter, r *http.Request) {
+	dev := r.Context().Value(ctxDeviceKey).(*model.Device)
+	var p model.HelloPayload
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &p); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid json payload")
+			return
+		}
+	} else {
+		p.BatteryLevel = -1
+	}
+	updated, err := s.store.UpdateDevicePushMetadata(r.Context(), dev.ID, p)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.events != nil {
+		s.events.Publish("device.updated", map[string]any{"device_id": updated.ID})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"device_id":   updated.ID,
+		"device_name": updated.Name,
+	})
+}
+
+func (s *Server) handleDevicePushSMS(w http.ResponseWriter, r *http.Request) {
+	dev := r.Context().Value(ctxDeviceKey).(*model.Device)
+	var p model.SMSReceivedPayload
+	if err := decodeJSON(r, &p); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+	if strings.TrimSpace(p.Address) == "" && strings.TrimSpace(p.Body) == "" {
+		writeError(w, http.StatusBadRequest, "address or body is required")
+		return
+	}
+	_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
+	msg, inserted, err := s.hub.IngestInboundSMS(r.Context(), dev.ID, "", 0, p)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"duplicate":  !inserted,
+		"message_id": msg.ID,
+	})
+}
+
+func (s *Server) handleDevicePushSync(w http.ResponseWriter, r *http.Request) {
+	dev := r.Context().Value(ctxDeviceKey).(*model.Device)
+	var p model.SyncSMSResultPayload
+	if err := decodeJSON(r, &p); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+	_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
+	inserted, err := s.hub.IngestSyncedMessages(r.Context(), dev.ID, p.Messages)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"inserted": inserted,
+	})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

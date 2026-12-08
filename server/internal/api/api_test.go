@@ -216,4 +216,102 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	if wcfg.Secret != model.SecretMask || wcfg.URL != "https://example.com/hook2" {
 		t.Fatalf("expected retained masked secret and updated url, got %+v", wcfg)
 	}
+
+	// 5. Device HTTP push endpoints (/api/device/*): isolated to Device Token only.
+	for _, p := range []string{"/api/device/ping", "/api/device/sms", "/api/device/sync"} {
+		cookieReq, _ := http.NewRequest(http.MethodPost, ts.URL+p, strings.NewReader(`{}`))
+		cookieReq.Header.Set("Content-Type", "application/json")
+		cookieReq.AddCookie(sessionCookie)
+		rc, _ := http.DefaultClient.Do(cookieReq)
+		_ = rc.Body.Close()
+		if rc.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 when using admin cookie on %s, got %d", p, rc.StatusCode)
+		}
+
+		keyOnlyReq, _ := http.NewRequest(http.MethodPost, ts.URL+p, strings.NewReader(`{}`))
+		keyOnlyReq.Header.Set("Content-Type", "application/json")
+		keyOnlyReq.Header.Set("Authorization", "Bearer "+keyBody.Key)
+		rk, _ := http.DefaultClient.Do(keyOnlyReq)
+		_ = rk.Body.Close()
+		if rk.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 when using API key on %s, got %d", p, rk.StatusCode)
+		}
+	}
+
+	doDevice := func(path string, body any) *http.Response {
+		var buf bytes.Buffer
+		_ = json.NewEncoder(&buf).Encode(body)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, &buf)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+devBody.Token)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("device %s failed: %v", path, err)
+		}
+		return r
+	}
+
+	pingResp := doDevice("/api/device/ping", model.HelloPayload{
+		Model:          "Xiaomi MI 9",
+		AndroidVersion: "16",
+		AppVersion:     "0.2.0",
+		BatteryLevel:   82,
+		IsCharging:     false,
+		Sims:           []model.SimInfo{{Slot: 1, SubID: 1, Carrier: "中国电信"}},
+	})
+	_ = pingResp.Body.Close()
+	if pingResp.StatusCode != http.StatusOK {
+		t.Fatalf("device ping failed: %d", pingResp.StatusCode)
+	}
+
+	smsBody := model.SMSReceivedPayload{
+		ClientMsgID: "http-push-1",
+		Slot:        1,
+		SubID:       1,
+		Carrier:     "中国电信",
+		Address:     "10001",
+		Body:        "您的验证码是 123456",
+		ReceivedAt:  1796634000000,
+	}
+	push1 := doDevice("/api/device/sms", smsBody)
+	var push1Res struct {
+		OK        bool `json:"ok"`
+		Duplicate bool `json:"duplicate"`
+	}
+	_ = json.NewDecoder(push1.Body).Decode(&push1Res)
+	_ = push1.Body.Close()
+	if push1.StatusCode != http.StatusOK || !push1Res.OK || push1Res.Duplicate {
+		t.Fatalf("first device sms push unexpected: code=%d res=%+v", push1.StatusCode, push1Res)
+	}
+
+	push2 := doDevice("/api/device/sms", smsBody)
+	var push2Res struct {
+		OK        bool `json:"ok"`
+		Duplicate bool `json:"duplicate"`
+	}
+	_ = json.NewDecoder(push2.Body).Decode(&push2Res)
+	_ = push2.Body.Close()
+	if push2.StatusCode != http.StatusOK || !push2Res.OK || !push2Res.Duplicate {
+		t.Fatalf("duplicate device sms push unexpected: code=%d res=%+v", push2.StatusCode, push2Res)
+	}
+
+	syncResp := doDevice("/api/device/sync", model.SyncSMSResultPayload{
+		Messages: []model.SyncSMSItem{{
+			ClientMsgID: "http-sync-1",
+			Direction:   "in",
+			Slot:        1,
+			Address:     "10086",
+			Body:        "历史同步测试",
+			ReceivedAt:  1796633000000,
+		}},
+	})
+	var syncRes struct {
+		OK       bool `json:"ok"`
+		Inserted int  `json:"inserted"`
+	}
+	_ = json.NewDecoder(syncResp.Body).Decode(&syncRes)
+	_ = syncResp.Body.Close()
+	if syncResp.StatusCode != http.StatusOK || !syncRes.OK || syncRes.Inserted != 1 {
+		t.Fatalf("device sync unexpected: code=%d res=%+v", syncResp.StatusCode, syncRes)
+	}
 }

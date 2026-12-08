@@ -324,66 +324,16 @@ func (h *Hub) handleIncoming(c *clientConn, raw []byte) {
 			log.Printf("invalid sms_received payload from %s: %v", c.deviceID, err)
 			return
 		}
-		clientMsgID := strings.TrimSpace(p.ClientMsgID)
-		if clientMsgID == "" {
-			clientMsgID = strings.TrimSpace(env.ID)
-		}
-		dev, err := h.store.GetDevice(ctx, c.deviceID)
+		msg, inserted, err := h.IngestInboundSMS(ctx, c.deviceID, env.ID, env.TS, p)
 		if err != nil {
-			log.Printf("get device error (%s): %v", c.deviceID, err)
-			return
-		}
-		carrier := strings.TrimSpace(p.Carrier)
-		if carrier == "" && p.Slot > 0 {
-			for _, sim := range dev.Sims {
-				if sim.Slot == p.Slot && sim.Carrier != "" {
-					carrier = sim.Carrier
-					break
-				}
-			}
-		}
-		msgTime := p.ReceivedAt
-		if msgTime <= 0 {
-			msgTime = env.TS
-		}
-		if msgTime <= 0 {
-			msgTime = time.Now().UnixMilli()
-		}
-
-		msg := model.Message{
-			ID:          auth.NewUUID(),
-			DeviceID:    c.deviceID,
-			ClientMsgID: clientMsgID,
-			Direction:   "in",
-			Slot:        p.Slot,
-			Carrier:     carrier,
-			Address:     strings.TrimSpace(p.Address),
-			Body:        p.Body,
-			Status:      "received",
-			MsgTime:     msgTime,
-			CreatedAt:   time.Now().UnixMilli(),
-		}
-		inserted, err := h.store.InsertMessageIdempotent(ctx, &msg)
-		if err != nil {
-			log.Printf("insert inbound sms error (%s): %v", c.deviceID, err)
+			log.Printf("ingest inbound sms error (%s): %v", c.deviceID, err)
 			return
 		}
 		ackID := env.ID
 		if ackID == "" {
-			ackID = clientMsgID
+			ackID = msg.ClientMsgID
 		}
 		h.sendAck(c, ackID, map[string]any{"duplicate": !inserted})
-
-		if inserted {
-			stored, err := h.store.GetMessage(ctx, msg.ID)
-			if err == nil {
-				msg = *stored
-			}
-			h.publish("message.created", msg)
-			if h.forwarder != nil {
-				h.forwarder.DispatchMessage(ctx, *dev, msg)
-			}
-		}
 
 	case "send_sms_result":
 		var p model.SendSMSResultPayload
@@ -410,59 +360,125 @@ func (h *Hub) handleIncoming(c *clientConn, raw []byte) {
 			log.Printf("invalid sync_sms_result payload from %s: %v", c.deviceID, err)
 			return
 		}
-		dev, err := h.store.GetDevice(ctx, c.deviceID)
-		if err != nil {
-			return
-		}
-		batch := make([]model.Message, 0, len(p.Messages))
-		now := time.Now().UnixMilli()
-		for _, item := range p.Messages {
-			dir := "in"
-			status := "received"
-			if strings.EqualFold(strings.TrimSpace(item.Direction), "out") {
-				dir = "out"
-				status = "sent"
-			}
-			msgTime := item.MsgTime
-			if msgTime <= 0 {
-				msgTime = item.ReceivedAt
-			}
-			if msgTime <= 0 {
-				msgTime = now
-			}
-			carrier := strings.TrimSpace(item.Carrier)
-			if carrier == "" && item.Slot > 0 {
-				for _, sim := range dev.Sims {
-					if sim.Slot == item.Slot && sim.Carrier != "" {
-						carrier = sim.Carrier
-						break
-					}
-				}
-			}
-			batch = append(batch, model.Message{
-				ID:          auth.NewUUID(),
-				DeviceID:    c.deviceID,
-				ClientMsgID: strings.TrimSpace(item.ClientMsgID),
-				Direction:   dir,
-				Slot:        item.Slot,
-				Carrier:     carrier,
-				Address:     strings.TrimSpace(item.Address),
-				Body:        item.Body,
-				Status:      status,
-				MsgTime:     msgTime,
-				CreatedAt:   now,
-			})
-		}
-		inserted, err := h.store.InsertMessageBatchIdempotent(ctx, batch)
+		inserted, err := h.IngestSyncedMessages(ctx, c.deviceID, p.Messages)
 		if err != nil {
 			log.Printf("batch insert sync sms error (%s): %v", c.deviceID, err)
 			return
 		}
-		if inserted > 0 {
-			h.publish("messages.synced", map[string]any{"device_id": c.deviceID, "inserted": inserted})
-		}
 		h.sendAck(c, env.ID, map[string]any{"inserted": inserted})
 	}
+}
+
+// IngestInboundSMS stores an inbound SMS idempotently, emits SSE events, and dispatches forwarders.
+func (h *Hub) IngestInboundSMS(ctx context.Context, deviceID, fallbackID string, fallbackTS int64, p model.SMSReceivedPayload) (model.Message, bool, error) {
+	clientMsgID := strings.TrimSpace(p.ClientMsgID)
+	if clientMsgID == "" {
+		clientMsgID = strings.TrimSpace(fallbackID)
+	}
+	dev, err := h.store.GetDevice(ctx, deviceID)
+	if err != nil {
+		return model.Message{}, false, err
+	}
+	carrier := strings.TrimSpace(p.Carrier)
+	if carrier == "" && p.Slot > 0 {
+		for _, sim := range dev.Sims {
+			if sim.Slot == p.Slot && sim.Carrier != "" {
+				carrier = sim.Carrier
+				break
+			}
+		}
+	}
+	msgTime := p.ReceivedAt
+	if msgTime <= 0 {
+		msgTime = fallbackTS
+	}
+	if msgTime <= 0 {
+		msgTime = time.Now().UnixMilli()
+	}
+
+	msg := model.Message{
+		ID:          auth.NewUUID(),
+		DeviceID:    deviceID,
+		ClientMsgID: clientMsgID,
+		Direction:   "in",
+		Slot:        p.Slot,
+		Carrier:     carrier,
+		Address:     strings.TrimSpace(p.Address),
+		Body:        p.Body,
+		Status:      "received",
+		MsgTime:     msgTime,
+		CreatedAt:   time.Now().UnixMilli(),
+	}
+	inserted, err := h.store.InsertMessageIdempotent(ctx, &msg)
+	if err != nil {
+		return model.Message{}, false, err
+	}
+
+	if inserted {
+		if stored, err := h.store.GetMessage(ctx, msg.ID); err == nil {
+			msg = *stored
+		}
+		h.publish("message.created", msg)
+		if h.forwarder != nil {
+			h.forwarder.DispatchMessage(ctx, *dev, msg)
+		}
+	}
+	return msg, inserted, nil
+}
+
+// IngestSyncedMessages inserts historical SMS records idempotently without triggering live channel forwarding.
+func (h *Hub) IngestSyncedMessages(ctx context.Context, deviceID string, items []model.SyncSMSItem) (int, error) {
+	dev, err := h.store.GetDevice(ctx, deviceID)
+	if err != nil {
+		return 0, err
+	}
+	batch := make([]model.Message, 0, len(items))
+	now := time.Now().UnixMilli()
+	for _, item := range items {
+		dir := "in"
+		status := "received"
+		if strings.EqualFold(strings.TrimSpace(item.Direction), "out") {
+			dir = "out"
+			status = "sent"
+		}
+		msgTime := item.MsgTime
+		if msgTime <= 0 {
+			msgTime = item.ReceivedAt
+		}
+		if msgTime <= 0 {
+			msgTime = now
+		}
+		carrier := strings.TrimSpace(item.Carrier)
+		if carrier == "" && item.Slot > 0 {
+			for _, sim := range dev.Sims {
+				if sim.Slot == item.Slot && sim.Carrier != "" {
+					carrier = sim.Carrier
+					break
+				}
+			}
+		}
+		batch = append(batch, model.Message{
+			ID:          auth.NewUUID(),
+			DeviceID:    deviceID,
+			ClientMsgID: strings.TrimSpace(item.ClientMsgID),
+			Direction:   dir,
+			Slot:        item.Slot,
+			Carrier:     carrier,
+			Address:     strings.TrimSpace(item.Address),
+			Body:        item.Body,
+			Status:      status,
+			MsgTime:     msgTime,
+			CreatedAt:   now,
+		})
+	}
+	inserted, err := h.store.InsertMessageBatchIdempotent(ctx, batch)
+	if err != nil {
+		return 0, err
+	}
+	if inserted > 0 {
+		h.publish("messages.synced", map[string]any{"device_id": deviceID, "inserted": inserted})
+	}
+	return inserted, nil
 }
 
 func (h *Hub) registerWaiter(taskID string) chan model.Message {

@@ -32,6 +32,32 @@ object SmsParser {
         }
     }
 
+    fun buildHttpApiUrl(rawInput: String, apiPath: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+
+        val withScheme = when {
+            trimmed.startsWith("wss://", ignoreCase = true) -> "https://" + trimmed.substring(6)
+            trimmed.startsWith("ws://", ignoreCase = true) -> "http://" + trimmed.substring(5)
+            trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+            else -> "https://$trimmed"
+        }
+
+        val cleaned = withScheme.trimEnd('/')
+        val base = if (cleaned.endsWith("/ws/device", ignoreCase = true)) {
+            cleaned.substring(0, cleaned.length - "/ws/device".length)
+        } else {
+            cleaned
+        }
+        val path = if (apiPath.startsWith("/")) apiPath else "/$apiPath"
+        return try {
+            val uri = URI("$base$path")
+            if (uri.host.isNullOrBlank()) null else uri.toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun computeReconnectDelayMs(attempt: Int): Long {
         val idx = attempt.coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)
         return RECONNECT_DELAYS_MS[idx]
