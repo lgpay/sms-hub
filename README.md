@@ -3,7 +3,7 @@
 极简、安全、自托管的**多设备双卡短信被动接收与转发汇总系统**。
 
 - **App 端（Android）**：装在任意多台双卡手机上（`minSdk 26 / targetSdk 35`，兼容 Android 14–16 双卡），采用**收到短信即单次 HTTPS 主动推送（无心跳、无常驻后台、无状态监控）**，支持扫描 Web 端配对二维码一键配置服务器与 Token，断网时由系统 `JobScheduler` 在恢复网络后自动补推。
-- **Web 端（云服务器，单 Docker 容器）**：Go 后端内嵌 React 单页控制台与 SQLite WAL 数据库，提供多设备筛选、时间线/会话视图、验证码一键复制、设备新增/重置二维码配对、企业微信/飞书自建应用/通用 Webhook 转发，以及对外只读/配置 REST API（`/api/v1/*`）。
+- **Web 端（云服务器，单 Docker 容器）**：Go 后端内嵌 React 单页控制台与 SQLite WAL 数据库，提供多设备筛选、时间线/会话视图、验证码一键复制、设备新增/重置二维码配对、企业微信/飞书自建应用/通用 Webhook 转发（支持仅验证码/关键词/发件人过滤）、可配置保留条数（默认最新 100 条），以及对外只读/配置 REST API（`/api/v1/*`）。
 
 详细需求与架构设计见 [`REQUIREMENTS.md`](REQUIREMENTS.md)。
 
@@ -41,7 +41,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 ## Android 手机端接入步骤
 
-1. 从 GitHub Releases 或 GitHub Actions (`sms-hub-android-debug`) 下载并安装 APK（或本地用 Android Studio / Gradle 构建 `android/`）。
+1. 从 GitHub Releases 或 GitHub Actions (`sms-hub-android-release`) 下载并安装正式签名版 APK（支持直接覆盖升级保留本地配置；或本地用 Android Studio / Gradle 构建 `android/`）。
 2. 登录 Web 控制台 → **设备管理** → **新增设备**，系统会生成一次性 `Device Token` 并自动弹出 **设备配对二维码**（含服务器地址与 Token）。
 3. 打开手机端 **sms-hub App**（仅在收到新短信时触发单次 HTTPS `POST /api/device/sms` 推送，不运行后台常驻进程、不心跳保活）：
    - 点击 **一键授予短信与双卡权限**（接收短信、读取短信、读取电话状态）；

@@ -209,3 +209,66 @@ func TestStoreChannelsAndAPIKeys(t *testing.T) {
 		t.Fatalf("GetAPIKeyByHash unexpected: found=%+v err=%v", found, err)
 	}
 }
+
+func TestStoreChannelFilterAndRetention(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	defLimit, err := st.GetMaxRetainedMessages(ctx)
+	if err != nil || defLimit != model.DefaultMaxRetainedMessages {
+		t.Fatalf("expected default retention %d, got %d err=%v", model.DefaultMaxRetainedMessages, defLimit, err)
+	}
+
+	cfgBytes, _ := json.Marshal(model.WebhookConfig{URL: "https://example.com/hook"})
+	ch, err := st.CreateChannel(ctx, &model.Channel{
+		Name:        "OTP Filter",
+		Type:        model.ChannelTypeWebhook,
+		Enabled:     true,
+		DeviceScope: model.DeviceScope{All: true},
+		Filter: model.ChannelFilter{
+			OnlyOTP:         true,
+			IncludeKeywords: []string{" 银行 ", "银行", "验证码"},
+			ExcludeKeywords: []string{"退订"},
+			IncludeSenders:  []string{"10086"},
+			ExcludeSenders:  []string{"1069"},
+		},
+		Config: cfgBytes,
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel with filter: %v", err)
+	}
+	if !ch.Filter.OnlyOTP || len(ch.Filter.IncludeKeywords) != 2 || len(ch.Filter.ExcludeSenders) != 1 {
+		t.Fatalf("unexpected filter roundtrip: %+v", ch.Filter)
+	}
+
+	dev, err := st.CreateDevice(ctx, "MI 9", "hash-ret")
+	if err != nil {
+		t.Fatalf("CreateDevice: %v", err)
+	}
+	for i := 1; i <= 5; i++ {
+		_, err := st.InsertMessageIdempotent(ctx, &model.Message{
+			DeviceID:  dev.ID,
+			Direction: "in",
+			Slot:      1,
+			Address:   "10086",
+			Body:      "msg " + string(rune('0'+i)),
+			Status:    "received",
+			MsgTime:   int64(1700000000000 + i*1000),
+		})
+		if err != nil {
+			t.Fatalf("insert message %d: %v", i, err)
+		}
+	}
+
+	pruned, err := st.SetMaxRetainedMessages(ctx, 2)
+	if err != nil || pruned != 3 {
+		t.Fatalf("SetMaxRetainedMessages(2) expected pruned=3, got %d err=%v", pruned, err)
+	}
+	items, total, err := st.ListMessages(ctx, model.MessageFilter{DeviceID: dev.ID, Limit: 20})
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Fatalf("expected 2 retained messages, got total=%d len=%d err=%v", total, len(items), err)
+	}
+	if items[0].Body != "msg 5" || items[1].Body != "msg 4" {
+		t.Fatalf("expected newest 2 messages retained, got %q, %q", items[0].Body, items[1].Body)
+	}
+}

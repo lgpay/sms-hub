@@ -95,6 +95,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/admin/api-keys/{id}", s.requireAdmin(s.handleUpdateAPIKey))
 	s.mux.HandleFunc("DELETE /api/admin/api-keys/{id}", s.requireAdmin(s.handleDeleteAPIKey))
 
+	s.mux.HandleFunc("GET /api/admin/settings", s.requireAdmin(s.handleGetSettings))
+	s.mux.HandleFunc("PUT /api/admin/settings", s.requireAdmin(s.handleUpdateSettings))
+
 	// Public REST API v1 (Bearer API Key auth)
 	s.mux.HandleFunc("GET /api/v1/devices", s.requireAPIKey(s.handleV1ListDevices))
 	s.mux.HandleFunc("GET /api/v1/messages", s.requireAPIKey(s.handleListMessages))
@@ -645,11 +648,12 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 // --- Channels & Logs ---
 
 type channelPayload struct {
-	Name        string            `json:"name"`
-	Type        string            `json:"type"`
-	Enabled     *bool             `json:"enabled"`
-	DeviceScope model.DeviceScope `json:"device_scope"`
-	Config      json.RawMessage   `json:"config"`
+	Name        string               `json:"name"`
+	Type        string               `json:"type"`
+	Enabled     *bool                `json:"enabled"`
+	DeviceScope model.DeviceScope    `json:"device_scope"`
+	Filter      *model.ChannelFilter `json:"filter"`
+	Config      json.RawMessage      `json:"config"`
 }
 
 func validateAndMergeChannelConfig(chType string, existingRaw, incomingRaw json.RawMessage) (json.RawMessage, error) {
@@ -789,11 +793,16 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	filter := model.CleanChannelFilter(model.ChannelFilter{})
+	if req.Filter != nil {
+		filter = model.CleanChannelFilter(*req.Filter)
+	}
 	ch, err := s.store.CreateChannel(r.Context(), &model.Channel{
 		Name:        req.Name,
 		Type:        req.Type,
 		Enabled:     enabled,
 		DeviceScope: req.DeviceScope,
+		Filter:      filter,
 		Config:      mergedCfg,
 	})
 	if err != nil {
@@ -832,6 +841,9 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DeviceScope.All || req.DeviceScope.DeviceIDs != nil {
 		existing.DeviceScope = req.DeviceScope
+	}
+	if req.Filter != nil {
+		existing.Filter = model.CleanChannelFilter(*req.Filter)
 	}
 	if len(req.Config) > 0 && string(req.Config) != "null" {
 		mergedCfg, err := validateAndMergeChannelConfig(existing.Type, existing.Config, req.Config)
@@ -981,6 +993,45 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// --- Settings ---
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	maxCount, err := s.store.GetMaxRetainedMessages(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"max_retained_messages": maxCount,
+	})
+}
+
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MaxRetainedMessages *int `json:"max_retained_messages"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+	if req.MaxRetainedMessages == nil || *req.MaxRetainedMessages < 0 || *req.MaxRetainedMessages > 100000 {
+		writeError(w, http.StatusBadRequest, "max_retained_messages must be between 0 and 100000")
+		return
+	}
+	pruned, err := s.store.SetMaxRetainedMessages(r.Context(), *req.MaxRetainedMessages)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if pruned > 0 && s.events != nil {
+		s.events.Publish("messages.synced", map[string]any{"pruned": pruned})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"max_retained_messages": *req.MaxRetainedMessages,
+		"pruned":                pruned,
+	})
 }
 
 // --- Static SPA Fallback ---

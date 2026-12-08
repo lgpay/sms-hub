@@ -152,8 +152,8 @@ object HttpPusher {
 
     private fun buildMetadataJson(context: Context): JSONObject {
         val appVer = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.3.0"
-        }.getOrDefault("0.3.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.4.0"
+        }.getOrDefault("0.4.0")
 
         return JSONObject().apply {
             put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())

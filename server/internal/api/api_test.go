@@ -371,4 +371,47 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	if !foundIphone {
 		t.Fatalf("expected iPhone device model auto-detected, got %+v", iosList.Items)
 	}
+
+	// 7. System retention settings & channel filter persistence via Admin API.
+	getSetResp := doAdmin(http.MethodGet, "/api/admin/settings", nil)
+	var settingsBody struct {
+		MaxRetainedMessages int `json:"max_retained_messages"`
+	}
+	_ = json.NewDecoder(getSetResp.Body).Decode(&settingsBody)
+	_ = getSetResp.Body.Close()
+	if getSetResp.StatusCode != http.StatusOK || settingsBody.MaxRetainedMessages != model.DefaultMaxRetainedMessages {
+		t.Fatalf("GET /api/admin/settings unexpected: code=%d body=%+v", getSetResp.StatusCode, settingsBody)
+	}
+
+	putSetResp := doAdmin(http.MethodPut, "/api/admin/settings", map[string]any{"max_retained_messages": 2})
+	var putSetBody struct {
+		MaxRetainedMessages int `json:"max_retained_messages"`
+		Pruned              int `json:"pruned"`
+	}
+	_ = json.NewDecoder(putSetResp.Body).Decode(&putSetBody)
+	_ = putSetResp.Body.Close()
+	if putSetResp.StatusCode != http.StatusOK || putSetBody.MaxRetainedMessages != 2 || putSetBody.Pruned < 1 {
+		t.Fatalf("PUT /api/admin/settings unexpected: code=%d body=%+v", putSetResp.StatusCode, putSetBody)
+	}
+
+	chFilterResp := doAdmin(http.MethodPost, "/api/admin/channels", map[string]any{
+		"name":         "Filtered Hook",
+		"type":         "webhook",
+		"device_scope": "all",
+		"filter": map[string]any{
+			"only_otp":         true,
+			"exclude_keywords": []string{"退订"},
+		},
+		"config": map[string]any{
+			"url": "https://example.com/filtered",
+		},
+	})
+	var chFilterBody struct {
+		Channel model.Channel `json:"channel"`
+	}
+	_ = json.NewDecoder(chFilterResp.Body).Decode(&chFilterBody)
+	_ = chFilterResp.Body.Close()
+	if chFilterResp.StatusCode != http.StatusCreated || !chFilterBody.Channel.Filter.OnlyOTP || len(chFilterBody.Channel.Filter.ExcludeKeywords) != 1 {
+		t.Fatalf("create filtered channel unexpected: code=%d ch=%+v", chFilterResp.StatusCode, chFilterBody.Channel)
+	}
 }

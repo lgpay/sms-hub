@@ -3,10 +3,13 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
+
+const DefaultMaxRetainedMessages = 100
 
 // SimInfo describes a SIM slot reported by an Android device plus optional server-side alias.
 type SimInfo struct {
@@ -229,6 +232,107 @@ type WebhookConfig struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
+// ChannelFilter defines optional keyword/sender/OTP filtering rules for a forwarding channel.
+type ChannelFilter struct {
+	OnlyOTP         bool     `json:"only_otp"`
+	IncludeKeywords []string `json:"include_keywords"`
+	ExcludeKeywords []string `json:"exclude_keywords"`
+	IncludeSenders  []string `json:"include_senders"`
+	ExcludeSenders  []string `json:"exclude_senders"`
+}
+
+func cleanStringList(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+// CleanChannelFilter normalizes filter lists and ensures non-nil slices for clean JSON serialization.
+func CleanChannelFilter(f ChannelFilter) ChannelFilter {
+	return ChannelFilter{
+		OnlyOTP:         f.OnlyOTP,
+		IncludeKeywords: cleanStringList(f.IncludeKeywords),
+		ExcludeKeywords: cleanStringList(f.ExcludeKeywords),
+		IncludeSenders:  cleanStringList(f.IncludeSenders),
+		ExcludeSenders:  cleanStringList(f.ExcludeSenders),
+	}
+}
+
+var otpKeywordRegexp = regexp.MustCompile(`(?i)(验证码|校验码|动态码|确认码|安全码|随机码|激活码|登录码|取件码|动态口令|code|otp|pin|passcode|verification|one-time)`)
+
+// HasVerificationCode reports whether body contains an OTP-context keyword and a 4-8 digit numeric code.
+func HasVerificationCode(body string) bool {
+	if !otpKeywordRegexp.MatchString(body) {
+		return false
+	}
+	for i := 0; i < len(body); i++ {
+		if body[i] < '0' || body[i] > '9' {
+			continue
+		}
+		start := i
+		for i < len(body) && body[i] >= '0' && body[i] <= '9' {
+			i++
+		}
+		digits := body[start:i]
+		if len(digits) < 4 || len(digits) > 8 {
+			continue
+		}
+		if len(digits) == 4 && (strings.HasPrefix(digits, "19") || strings.HasPrefix(digits, "20")) {
+			rest := body[i:]
+			if strings.HasPrefix(rest, "年") || strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "/") {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func containsAnyFold(haystackLower string, needles []string) bool {
+	for _, item := range needles {
+		needle := strings.ToLower(strings.TrimSpace(item))
+		if needle != "" && strings.Contains(haystackLower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// Matches evaluates sender, keyword, and OTP rules against an inbound SMS.
+func (f ChannelFilter) Matches(address, body string) bool {
+	addrLower := strings.ToLower(strings.TrimSpace(address))
+	bodyLower := strings.ToLower(body)
+
+	if containsAnyFold(addrLower, f.ExcludeSenders) {
+		return false
+	}
+	if inc := cleanStringList(f.IncludeSenders); len(inc) > 0 && !containsAnyFold(addrLower, inc) {
+		return false
+	}
+	if containsAnyFold(bodyLower, f.ExcludeKeywords) {
+		return false
+	}
+	if inc := cleanStringList(f.IncludeKeywords); len(inc) > 0 && !containsAnyFold(bodyLower, inc) {
+		return false
+	}
+	if f.OnlyOTP && !HasVerificationCode(body) {
+		return false
+	}
+	return true
+}
+
 // Channel represents a forwarding destination configuration.
 type Channel struct {
 	ID          string          `json:"id"`
@@ -236,6 +340,7 @@ type Channel struct {
 	Type        string          `json:"type"`
 	Enabled     bool            `json:"enabled"`
 	DeviceScope DeviceScope     `json:"device_scope"`
+	Filter      ChannelFilter   `json:"filter"`
 	Config      json.RawMessage `json:"config"`
 	CreatedAt   int64           `json:"created_at"`
 	UpdatedAt   int64           `json:"updated_at"`

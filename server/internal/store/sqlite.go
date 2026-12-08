@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,8 +136,14 @@ func (s *Store) migrate() error {
 			type TEXT NOT NULL,
 			enabled INTEGER NOT NULL DEFAULT 1,
 			device_scope TEXT NOT NULL DEFAULT 'all',
+			filter_json TEXT NOT NULL DEFAULT '{}',
 			config_json TEXT NOT NULL,
 			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS system_settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL,
 			updated_at INTEGER NOT NULL
 		);`,
 		`CREATE TABLE IF NOT EXISTS forward_logs (
@@ -166,6 +173,37 @@ func (s *Store) migrate() error {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return fmt.Errorf("migrate failed: %w", err)
 		}
+	}
+	if err := s.ensureColumn("channels", "filter_json", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) ensureColumn(table, column, colDef string) error {
+	rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return fmt.Errorf("inspect %s columns: %w", table, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return err
+		}
+		if strings.EqualFold(name, column) {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, colDef)); err != nil {
+		return fmt.Errorf("add %s.%s failed: %w", table, column, err)
 	}
 	return nil
 }
@@ -794,18 +832,90 @@ func (s *Store) ListMessages(ctx context.Context, f model.MessageFilter) ([]mode
 	return items, total, rows.Err()
 }
 
+const settingMaxRetainedMessages = "max_retained_messages"
+
+// GetMaxRetainedMessages returns the configured max stored message count (0 = unlimited).
+func (s *Store) GetMaxRetainedMessages(ctx context.Context) (int, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT value FROM system_settings WHERE key = ?`, settingMaxRetainedMessages,
+	).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.DefaultMaxRetainedMessages, nil
+	}
+	if err != nil {
+		return model.DefaultMaxRetainedMessages, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < 0 {
+		return model.DefaultMaxRetainedMessages, nil
+	}
+	return n, nil
+}
+
+// PruneMessages deletes older messages exceeding maxCount (0 or negative disables pruning).
+func (s *Store) PruneMessages(ctx context.Context, maxCount int) (int, error) {
+	if maxCount <= 0 {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM messages
+		 WHERE id NOT IN (
+			SELECT id FROM messages
+			ORDER BY msg_time DESC, created_at DESC, id DESC
+			LIMIT ?
+		 )`,
+		maxCount,
+	)
+	if err != nil {
+		return 0, err
+	}
+	affected, _ := res.RowsAffected()
+	return int(affected), nil
+}
+
+// EnforceMessageRetention prunes stored messages according to the configured retention setting.
+func (s *Store) EnforceMessageRetention(ctx context.Context) (int, error) {
+	maxCount, err := s.GetMaxRetainedMessages(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return s.PruneMessages(ctx, maxCount)
+}
+
+// SetMaxRetainedMessages persists the retention limit (0 = unlimited) and immediately prunes excess messages.
+func (s *Store) SetMaxRetainedMessages(ctx context.Context, maxCount int) (int, error) {
+	if maxCount < 0 {
+		maxCount = 0
+	}
+	now := time.Now().UnixMilli()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		settingMaxRetainedMessages, strconv.Itoa(maxCount), now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return s.PruneMessages(ctx, maxCount)
+}
+
 // --- Channels ---
 
 func scanChannel(scanner interface{ Scan(...any) error }) (*model.Channel, error) {
 	var c model.Channel
 	var enabledInt int
-	var scopeRaw, cfgRaw string
-	err := scanner.Scan(&c.ID, &c.Name, &c.Type, &enabledInt, &scopeRaw, &cfgRaw, &c.CreatedAt, &c.UpdatedAt)
+	var scopeRaw, filterRaw, cfgRaw string
+	err := scanner.Scan(&c.ID, &c.Name, &c.Type, &enabledInt, &scopeRaw, &filterRaw, &cfgRaw, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 	c.Enabled = enabledInt != 0
 	c.DeviceScope = model.ParseDeviceScope(scopeRaw)
+	if strings.TrimSpace(filterRaw) != "" {
+		_ = json.Unmarshal([]byte(filterRaw), &c.Filter)
+	}
+	c.Filter = model.CleanChannelFilter(c.Filter)
 	c.Config = json.RawMessage(cfgRaw)
 	return &c, nil
 }
@@ -818,14 +928,16 @@ func (s *Store) CreateChannel(ctx context.Context, c *model.Channel) (*model.Cha
 	now := time.Now().UnixMilli()
 	c.CreatedAt = now
 	c.UpdatedAt = now
+	c.Filter = model.CleanChannelFilter(c.Filter)
+	filterBytes, _ := json.Marshal(c.Filter)
 	enabledInt := 0
 	if c.Enabled {
 		enabledInt = 1
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO channels (id, name, type, enabled, device_scope, config_json, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Name, c.Type, enabledInt, c.DeviceScope.String(), string(c.Config), c.CreatedAt, c.UpdatedAt,
+		`INSERT INTO channels (id, name, type, enabled, device_scope, filter_json, config_json, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Name, c.Type, enabledInt, c.DeviceScope.String(), string(filterBytes), string(c.Config), c.CreatedAt, c.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -836,7 +948,7 @@ func (s *Store) CreateChannel(ctx context.Context, c *model.Channel) (*model.Cha
 // GetChannel loads a channel by ID.
 func (s *Store) GetChannel(ctx context.Context, id string) (*model.Channel, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, name, type, enabled, device_scope, config_json, created_at, updated_at
+		`SELECT id, name, type, enabled, device_scope, filter_json, config_json, created_at, updated_at
 		 FROM channels WHERE id = ?`, id,
 	)
 	c, err := scanChannel(row)
@@ -849,7 +961,7 @@ func (s *Store) GetChannel(ctx context.Context, id string) (*model.Channel, erro
 // ListChannels lists all configured channels.
 func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, type, enabled, device_scope, config_json, created_at, updated_at
+		`SELECT id, name, type, enabled, device_scope, filter_json, config_json, created_at, updated_at
 		 FROM channels ORDER BY created_at ASC`,
 	)
 	if err != nil {
@@ -871,7 +983,7 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 // ListMatchingEnabledChannels returns all enabled channels whose device_scope matches deviceID.
 func (s *Store) ListMatchingEnabledChannels(ctx context.Context, deviceID string) ([]model.Channel, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, type, enabled, device_scope, config_json, created_at, updated_at
+		`SELECT id, name, type, enabled, device_scope, filter_json, config_json, created_at, updated_at
 		 FROM channels WHERE enabled = 1 ORDER BY created_at ASC`,
 	)
 	if err != nil {
@@ -895,15 +1007,17 @@ func (s *Store) ListMatchingEnabledChannels(ctx context.Context, deviceID string
 // UpdateChannel updates an existing channel record.
 func (s *Store) UpdateChannel(ctx context.Context, c *model.Channel) (*model.Channel, error) {
 	c.UpdatedAt = time.Now().UnixMilli()
+	c.Filter = model.CleanChannelFilter(c.Filter)
+	filterBytes, _ := json.Marshal(c.Filter)
 	enabledInt := 0
 	if c.Enabled {
 		enabledInt = 1
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE channels
-		 SET name = ?, type = ?, enabled = ?, device_scope = ?, config_json = ?, updated_at = ?
+		 SET name = ?, type = ?, enabled = ?, device_scope = ?, filter_json = ?, config_json = ?, updated_at = ?
 		 WHERE id = ?`,
-		c.Name, c.Type, enabledInt, c.DeviceScope.String(), string(c.Config), c.UpdatedAt, c.ID,
+		c.Name, c.Type, enabledInt, c.DeviceScope.String(), string(filterBytes), string(c.Config), c.UpdatedAt, c.ID,
 	)
 	if err != nil {
 		return nil, err

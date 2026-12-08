@@ -65,12 +65,21 @@ export interface WebhookConfig {
   headers?: Record<string, string>
 }
 
+export interface ChannelFilter {
+  only_otp: boolean
+  include_keywords: string[]
+  exclude_keywords: string[]
+  include_senders: string[]
+  exclude_senders: string[]
+}
+
 export interface Channel {
   id: string
   name: string
   type: ChannelType
   enabled: boolean
   device_scope: 'all' | string[]
+  filter: ChannelFilter
   config: WeComConfig | FeishuConfig | WebhookConfig
   created_at: number
   updated_at: number
@@ -94,4 +103,8 @@ export interface APIKey {
   enabled: boolean
   last_used_at: number
   created_at: number
+}
+
+export interface SystemSettings {
+  max_retained_messages: number
 }

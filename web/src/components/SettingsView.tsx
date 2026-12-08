@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type { APIKey } from '../types'
 import { copyToClipboard, formatFullTime } from '../utils/otp'
@@ -8,7 +8,18 @@ interface Props {
   onChanged: () => void
 }
 
+const RETENTION_PRESETS = [
+  { label: '50 条', value: 50 },
+  { label: '100 条（默认）', value: 100 },
+  { label: '500 条', value: 500 },
+  { label: '1000 条', value: 1000 },
+  { label: '不限制 (0)', value: 0 },
+]
+
 export function SettingsView({ apiKeys, onChanged }: Props) {
+  const [maxRetainedInput, setMaxRetainedInput] = useState('100')
+  const [savingRetention, setSavingRetention] = useState(false)
+
   const [newKeyName, setNewKeyName] = useState('')
   const [createdKeyModal, setCreatedKeyModal] = useState<{ name: string; key: string } | null>(
     null
@@ -21,6 +32,39 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
   const [error, setError] = useState('')
 
   const origin = window.location.origin
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((res) => setMaxRetainedInput(String(res.max_retained_messages)))
+      .catch(() => {})
+  }, [])
+
+  const handleSaveRetention = async (e: FormEvent) => {
+    e.preventDefault()
+    const parsed = Number(maxRetainedInput.trim())
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100000) {
+      setError('保留短信条数必须是 0 到 100000 之间的整数（0 表示不限制）')
+      return
+    }
+    setSavingRetention(true)
+    setError('')
+    setNotice('')
+    try {
+      const res = await api.updateSettings({ max_retained_messages: parsed })
+      setMaxRetainedInput(String(res.max_retained_messages))
+      const baseMsg =
+        res.max_retained_messages === 0
+          ? '已保存短信保留策略：不限制保留条数'
+          : `已保存短信保留策略：最多保留最新 ${res.max_retained_messages} 条`
+      setNotice(res.pruned > 0 ? `${baseMsg}（本次已清理 ${res.pruned} 条旧短信）` : baseMsg)
+      onChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存保留配置失败')
+    } finally {
+      setSavingRetention(false)
+    }
+  }
 
   const handleCreateKey = async (e: FormEvent) => {
     e.preventDefault()
@@ -76,6 +120,55 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
     <div>
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card-header">
+          <h3 className="card-title">短信存储与保留策略</h3>
+        </div>
+        <form onSubmit={handleSaveRetention}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 10,
+            }}
+          >
+            <label className="form-label" style={{ marginBottom: 0 }}>
+              保留最新短信条数：
+            </label>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={100000}
+              style={{ width: 130 }}
+              value={maxRetainedInput}
+              onChange={(e) => setMaxRetainedInput(e.target.value)}
+              required
+            />
+            <button type="submit" className="btn btn-primary" disabled={savingRetention}>
+              {savingRetention ? '保存中...' : '保存保留配置'}
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            {RETENTION_PRESETS.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setMaxRetainedInput(String(p.value))}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            默认仅保存最新 100 条短信；收到新短信或同步时自动清理超出条数的旧记录（设为 0 表示不限制）。
+          </div>
+        </form>
+      </div>
 
       <div className="grid-2" style={{ marginBottom: 16 }}>
         <div className="card">

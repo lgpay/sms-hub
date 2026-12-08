@@ -41,6 +41,10 @@ func main() {
 		}
 	}
 
+	if pruned, err := st.EnforceMessageRetention(ctx); err == nil && pruned > 0 {
+		log.Printf("pruned %d old messages per retention policy", pruned)
+	}
+
 	ev := events.NewBroker()
 	disp := notifier.NewDispatcher(st, ev)
 	ingester := ingest.New(st, disp, ev)

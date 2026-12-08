@@ -99,6 +99,9 @@ func (d *Dispatcher) DispatchMessage(_ context.Context, dev model.Device, msg mo
 	}
 
 	for _, ch := range channels {
+		if !ch.Filter.Matches(msg.Address, msg.Body) {
+			continue
+		}
 		ch := ch
 		d.wg.Add(1)
 		go func() {

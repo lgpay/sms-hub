@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type {
   Channel,
+  ChannelFilter,
   ChannelType,
   Device,
   FeishuConfig,
@@ -16,6 +17,31 @@ interface Props {
   channels: Channel[]
   logs: ForwardLog[]
   onChanged: () => void
+}
+
+function splitFilterTokens(raw: string): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const part of raw.split(/[,，\n]+/)) {
+    const t = part.trim()
+    if (!t) continue
+    const k = t.toLowerCase()
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(t)
+  }
+  return out
+}
+
+function summarizeFilter(f?: ChannelFilter): string {
+  if (!f) return '全部短信'
+  const parts: string[] = []
+  if (f.only_otp) parts.push('仅验证码')
+  if (f.include_keywords?.length) parts.push(`含:${f.include_keywords.join('/')}`)
+  if (f.exclude_keywords?.length) parts.push(`排:${f.exclude_keywords.join('/')}`)
+  if (f.include_senders?.length) parts.push(`号:${f.include_senders.join('/')}`)
+  if (f.exclude_senders?.length) parts.push(`排号:${f.exclude_senders.join('/')}`)
+  return parts.length > 0 ? parts.join(' · ') : '全部短信'
 }
 
 const CHANNEL_LABELS: Record<ChannelType, string> = {
@@ -52,6 +78,13 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
   const [webhookSecret, setWebhookSecret] = useState('')
   const [webhookHeadersText, setWebhookHeadersText] = useState('')
 
+  // Filter rules
+  const [onlyOtp, setOnlyOtp] = useState(false)
+  const [includeKeywordsText, setIncludeKeywordsText] = useState('')
+  const [excludeKeywordsText, setExcludeKeywordsText] = useState('')
+  const [includeSendersText, setIncludeSendersText] = useState('')
+  const [excludeSendersText, setExcludeSendersText] = useState('')
+
   const [testingId, setTestingId] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -76,6 +109,11 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
     setWebhookUrl('')
     setWebhookSecret('')
     setWebhookHeadersText('')
+    setOnlyOtp(false)
+    setIncludeKeywordsText('')
+    setExcludeKeywordsText('')
+    setIncludeSendersText('')
+    setExcludeSendersText('')
     setShowModal(true)
   }
 
@@ -112,6 +150,11 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
       setWebhookSecret('')
       setWebhookHeadersText(cfg.headers ? JSON.stringify(cfg.headers, null, 2) : '')
     }
+    setOnlyOtp(Boolean(ch.filter?.only_otp))
+    setIncludeKeywordsText((ch.filter?.include_keywords ?? []).join(', '))
+    setExcludeKeywordsText((ch.filter?.exclude_keywords ?? []).join(', '))
+    setIncludeSendersText((ch.filter?.include_senders ?? []).join(', '))
+    setExcludeSendersText((ch.filter?.exclude_senders ?? []).join(', '))
     setShowModal(true)
   }
 
@@ -159,6 +202,13 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
     }
 
     const device_scope: 'all' | string[] = scopeAll ? 'all' : scopeDeviceIds
+    const filter: ChannelFilter = {
+      only_otp: onlyOtp,
+      include_keywords: splitFilterTokens(includeKeywordsText),
+      exclude_keywords: splitFilterTokens(excludeKeywordsText),
+      include_senders: splitFilterTokens(includeSendersText),
+      exclude_senders: splitFilterTokens(excludeSendersText),
+    }
 
     try {
       if (editingId) {
@@ -166,6 +216,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
           name: name.trim(),
           enabled,
           device_scope,
+          filter,
           config,
         })
         setNotice('转发通道已更新')
@@ -175,6 +226,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
           type,
           enabled,
           device_scope,
+          filter,
           config,
         })
         setNotice('转发通道已创建')
@@ -250,6 +302,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                   <th>通道名称</th>
                   <th>类型</th>
                   <th>生效设备</th>
+                  <th>过滤规则</th>
                   <th>状态</th>
                   <th>操作</th>
                 </tr>
@@ -267,6 +320,9 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       {ch.device_scope === 'all'
                         ? '全部设备'
                         : `${ch.device_scope.length} 台指定设备`}
+                    </td>
+                    <td style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 220 }}>
+                      {summarizeFilter(ch.filter)}
                     </td>
                     <td>
                       <span className={`badge ${ch.enabled ? 'badge-success' : ''}`}>
@@ -543,6 +599,68 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                   </div>
                 </>
               )}
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: 12,
+                  marginBottom: 14,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+                  短信过滤规则（可选，留空表示转发全部短信）
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={onlyOtp}
+                    onChange={(e) => setOnlyOtp(e.target.checked)}
+                  />
+                  <span>仅转发含验证码的短信</span>
+                </label>
+                <div className="grid-2">
+                  <div className="form-field">
+                    <label className="form-label">包含关键词（逗号分隔，命中任一）</label>
+                    <input
+                      className="input"
+                      value={includeKeywordsText}
+                      onChange={(e) => setIncludeKeywordsText(e.target.value)}
+                      placeholder="例如：银行, 验证码, 账单"
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label className="form-label">排除关键词（逗号分隔，命中不转）</label>
+                    <input
+                      className="input"
+                      value={excludeKeywordsText}
+                      onChange={(e) => setExcludeKeywordsText(e.target.value)}
+                      placeholder="例如：退订, 回TD, 广告"
+                    />
+                  </div>
+                </div>
+                <div className="grid-2">
+                  <div className="form-field" style={{ marginBottom: 0 }}>
+                    <label className="form-label">包含发件人（逗号分隔）</label>
+                    <input
+                      className="input"
+                      value={includeSendersText}
+                      onChange={(e) => setIncludeSendersText(e.target.value)}
+                      placeholder="例如：10086, 95588"
+                    />
+                  </div>
+                  <div className="form-field" style={{ marginBottom: 0 }}>
+                    <label className="form-label">排除发件人（逗号分隔）</label>
+                    <input
+                      className="input"
+                      value={excludeSendersText}
+                      onChange={(e) => setExcludeSendersText(e.target.value)}
+                      placeholder="例如：1069"
+                    />
+                  </div>
+                </div>
+              </div>
 
               <div className="form-field">
                 <label className="form-label">生效设备范围</label>

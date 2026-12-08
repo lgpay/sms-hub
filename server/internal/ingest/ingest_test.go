@@ -120,4 +120,23 @@ func TestIngestIdempotencyAndSync(t *testing.T) {
 	if err != nil || !insIos3 {
 		t.Fatalf("distinct iOS message should insert: ins=%v err=%v", insIos3, err)
 	}
+
+	// EnforceMessageRetention trims oldest messages when a limit is configured.
+	if _, err := st.SetMaxRetainedMessages(ctx, 2); err != nil {
+		t.Fatalf("SetMaxRetainedMessages(2): %v", err)
+	}
+	_, insRet, err := svc.IngestInboundSMS(ctx, dev.ID, model.SMSReceivedPayload{
+		ClientMsgID: "retain-newest",
+		Slot:        1,
+		Address:     "10086",
+		Body:        "保留的最新短信",
+		ReceivedAt:  1896605600000,
+	})
+	if err != nil || !insRet {
+		t.Fatalf("IngestInboundSMS after retention failed: ins=%v err=%v", insRet, err)
+	}
+	items, total, err := st.ListMessages(ctx, model.MessageFilter{DeviceID: dev.ID, Limit: 10})
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Fatalf("expected 2 messages retained after ingest, got total=%d len=%d err=%v", total, len(items), err)
+	}
 }

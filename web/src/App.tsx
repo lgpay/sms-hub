@@ -215,7 +215,13 @@ export function App() {
         )}
 
         {tab === 'settings' && (
-          <SettingsView apiKeys={apiKeys} onChanged={() => void loadApiKeys()} />
+          <SettingsView
+            apiKeys={apiKeys}
+            onChanged={() => {
+              void loadApiKeys()
+              void loadMessages()
+            }}
+          />
         )}
       </main>
     </div>

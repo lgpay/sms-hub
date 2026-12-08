@@ -85,6 +85,7 @@ func (s *Service) IngestInboundSMS(ctx context.Context, deviceID string, p model
 		if stored, err := s.store.GetMessage(ctx, msg.ID); err == nil {
 			msg = *stored
 		}
+		_, _ = s.store.EnforceMessageRetention(ctx)
 		s.publish("message.created", msg)
 		if s.forwarder != nil {
 			s.forwarder.DispatchMessage(ctx, *dev, msg)
@@ -143,6 +144,7 @@ func (s *Service) IngestSyncedMessages(ctx context.Context, deviceID string, ite
 		return 0, err
 	}
 	if inserted > 0 {
+		_, _ = s.store.EnforceMessageRetention(ctx)
 		s.publish("messages.synced", map[string]any{"device_id": deviceID, "inserted": inserted})
 	}
 	return inserted, nil

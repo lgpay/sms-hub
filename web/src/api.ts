@@ -1,4 +1,13 @@
-import type { APIKey, AdminUser, Channel, Device, ForwardLog, Message } from './types'
+import type {
+  APIKey,
+  AdminUser,
+  Channel,
+  ChannelFilter,
+  Device,
+  ForwardLog,
+  Message,
+  SystemSettings,
+} from './types'
 
 export class ApiError extends Error {
   status: number
@@ -99,6 +108,7 @@ export const api = {
     type: string
     enabled: boolean
     device_scope: 'all' | string[]
+    filter?: ChannelFilter
     config: unknown
   }) =>
     request<{ channel: Channel }>('/api/admin/channels', {
@@ -111,6 +121,7 @@ export const api = {
       name?: string
       enabled?: boolean
       device_scope?: 'all' | string[]
+      filter?: ChannelFilter
       config?: unknown
     }
   ) =>
@@ -147,5 +158,12 @@ export const api = {
   deleteAPIKey: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/api-keys/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+
+  getSettings: () => request<SystemSettings>('/api/admin/settings'),
+  updateSettings: (payload: SystemSettings) =>
+    request<SystemSettings & { pruned: number }>('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
     }),
 }

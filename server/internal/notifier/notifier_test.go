@@ -266,3 +266,83 @@ func TestWebhookSignatureAndDispatcherRetries(t *testing.T) {
 		t.Fatalf("expected 2 forward logs after TestChannel, got %d err=%v", len(logs2), err)
 	}
 }
+
+func TestChannelFilterRules(t *testing.T) {
+	var hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "filter.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	ctx := context.Background()
+	dev, _ := st.CreateDevice(ctx, "MI 9", "hash-filter")
+	cfgRaw, _ := json.Marshal(model.WebhookConfig{URL: ts.URL})
+	_, err = st.CreateChannel(ctx, &model.Channel{
+		Name:        "Filtered Hook",
+		Type:        model.ChannelTypeWebhook,
+		Enabled:     true,
+		DeviceScope: model.DeviceScope{All: true},
+		Filter: model.ChannelFilter{
+			OnlyOTP:         true,
+			IncludeKeywords: []string{"银行"},
+			ExcludeKeywords: []string{"退订"},
+			IncludeSenders:  []string{"955"},
+			ExcludeSenders:  []string{"95599"},
+		},
+		Config: cfgRaw,
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	disp := NewDispatcher(st, events.NewBroker())
+	disp.retryDelays = []time.Duration{5 * time.Millisecond}
+
+	cases := []struct {
+		id      string
+		addr    string
+		body    string
+		deliver bool
+	}{
+		{"c-non-otp", "95588", "银行账单已出，本月消费 200 元", false},
+		{"c-exclude-kw", "95588", "银行验证码 123456，回TD退订", false},
+		{"c-exclude-sender", "95599", "银行验证码 123456", false},
+		{"c-wrong-sender", "10086", "银行验证码 123456", false},
+		{"c-missing-kw", "95588", "您的验证码 123456", false},
+		{"c-match", "95588", "【工商银行】您的动态验证码为 654321，请勿泄露。", true},
+	}
+
+	for _, tc := range cases {
+		m := model.Message{
+			ID:          tc.id,
+			DeviceID:    dev.ID,
+			ClientMsgID: tc.id,
+			Direction:   "in",
+			Slot:        1,
+			Address:     tc.addr,
+			Body:        tc.body,
+			Status:      "received",
+			MsgTime:     1796605600000,
+		}
+		if _, err := st.InsertMessageIdempotent(ctx, &m); err != nil {
+			t.Fatalf("insert %s: %v", tc.id, err)
+		}
+		before := hits.Load()
+		disp.DispatchMessage(ctx, *dev, m)
+		disp.Wait()
+		after := hits.Load()
+		if tc.deliver && after != before+1 {
+			t.Fatalf("case %s expected delivery, hits=%d->%d", tc.id, before, after)
+		}
+		if !tc.deliver && after != before {
+			t.Fatalf("case %s expected filtered out, hits=%d->%d", tc.id, before, after)
+		}
+	}
+}
