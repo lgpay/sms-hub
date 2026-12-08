@@ -270,8 +270,17 @@ func parseDeviceSMSRequest(r *http.Request) (model.SMSReceivedPayload, error) {
 
 	firstStr := func(keys ...string) string {
 		for _, k := range keys {
-			if s, ok := getVal(k).(string); ok && strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
+			switch v := getVal(k).(type) {
+			case string:
+				if strings.TrimSpace(v) != "" {
+					return strings.TrimSpace(v)
+				}
+			case []any:
+				for _, item := range v {
+					if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+						return strings.TrimSpace(s)
+					}
+				}
 			}
 		}
 		return ""
@@ -285,6 +294,7 @@ func parseDeviceSMSRequest(r *http.Request) (model.SMSReceivedPayload, error) {
 		Address:     firstStr("address", "from", "sender"),
 		Body:        firstStr("body", "content", "text", "message"),
 		ReceivedAt:  parseAnyInt64(getVal("received_at")),
+		Recipient:   firstStr("recipient", "to", "receiver", "phone"),
 	}, nil
 }
 

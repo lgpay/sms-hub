@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -370,6 +371,38 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	}
 	if !foundIphone {
 		t.Fatalf("expected iPhone device model auto-detected, got %+v", iosList.Items)
+	}
+
+	// 6b. Recipient-based SIM slot mapping (clients without slot info, e.g. iOS Shortcuts).
+	recipReq := func(body string, recipient string) {
+		payload := fmt.Sprintf(`{"from":"10010","content":%q,"recipient":%q}`, body, recipient)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/device/sms", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+iosDevBody.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("recipient push failed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("recipient push unexpected status %d", resp.StatusCode)
+		}
+	}
+	recipReq("number A msg", "+86 13800001111")
+	recipReq("number B msg", "13900002222")
+	recipReq("number A again", "13800001111")
+	recipListResp := doAdmin(http.MethodGet, "/api/admin/devices", nil)
+	var recipList struct {
+		Items []model.Device `json:"items"`
+	}
+	_ = json.NewDecoder(recipListResp.Body).Decode(&recipList)
+	_ = recipListResp.Body.Close()
+	for _, d := range recipList.Items {
+		if d.ID == iosDevBody.Device.ID {
+			if len(d.Sims) != 2 || d.Sims[0].Slot != 1 || d.Sims[1].Slot != 2 {
+				t.Fatalf("expected 2 auto-registered recipient slots, got %+v", d.Sims)
+			}
+		}
 	}
 
 	// 7. System retention settings & channel filter persistence via Admin API.

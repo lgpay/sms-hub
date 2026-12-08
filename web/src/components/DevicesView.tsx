@@ -254,7 +254,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                 body: JSON.stringify({
                   address: 'iOS-Test',
                   body: '【来信】快捷指令连通测试成功，验证码 884210',
-                  slot: 1,
+                  recipient: '测试收件号码',
                 }),
               })
               const data = await resp.json().catch(() => ({}))
@@ -393,7 +393,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                     <div className="form-field">
                       <div className="form-label">请求体（JSON）字段映射</div>
                       <div className="code-box" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
-                        {`address (文本) → 选快捷指令变量「信息发件人」\nbody    (文本) → 选快捷指令变量「信息内容」\nslot    (数字，可选) → 填 1`}
+                        {`address   (文本) → 选快捷指令变量「发件人」\nbody      (文本) → 选快捷指令变量「信息内容」\nrecipient (文本，可选) → 选变量「收件人」（收信号码，用于区分不同号码，系统自动归入卡槽）`}
                       </div>
                     </div>
 

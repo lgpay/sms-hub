@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -42,6 +43,66 @@ func (s *Service) publish(eventType string, data any) {
 	}
 }
 
+// normalizePhone keeps digits only so that +86 138... and 138... style numbers compare consistently.
+func normalizePhone(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func samePhone(a, b string) bool {
+	na, nb := normalizePhone(a), normalizePhone(b)
+	if na == "" || nb == "" {
+		return false
+	}
+	if na == nb {
+		return true
+	}
+	const tail = 8
+	if len(na) >= tail && len(nb) >= tail {
+		return na[len(na)-tail:] == nb[len(nb)-tail:]
+	}
+	return false
+}
+
+// resolveRecipientSlot maps a receiving phone number (or SIM alias) to a device SIM slot.
+// Unknown numbers are registered as the next free slot so clients without slot info
+// (e.g. iOS Shortcuts) can still distinguish multiple receiving numbers.
+func (s *Service) resolveRecipientSlot(ctx context.Context, dev *model.Device, recipient string) (int, string, error) {
+	recipient = strings.TrimSpace(recipient)
+	maxSlot := 0
+	for _, sim := range dev.Sims {
+		if sim.Slot > maxSlot {
+			maxSlot = sim.Slot
+		}
+		if sim.Slot <= 0 {
+			continue
+		}
+		if samePhone(sim.Number, recipient) || (strings.TrimSpace(sim.Alias) != "" && strings.EqualFold(strings.TrimSpace(sim.Alias), recipient)) {
+			label := strings.TrimSpace(sim.Carrier)
+			if label == "" {
+				label = strings.TrimSpace(sim.Number)
+			}
+			return sim.Slot, label, nil
+		}
+	}
+	if maxSlot >= 8 {
+		return 0, recipient, errors.New("too many recipient numbers")
+	}
+	sims := append(append([]model.SimInfo{}, dev.Sims...), model.SimInfo{Slot: maxSlot + 1, Number: recipient})
+	if _, err := s.store.UpdateDeviceMetadata(ctx, dev.ID, model.DeviceInfoPayload{Sims: sims}); err != nil {
+		return 0, recipient, err
+	}
+	if s.events != nil {
+		s.events.Publish("device.updated", map[string]any{"device_id": dev.ID})
+	}
+	return maxSlot + 1, recipient, nil
+}
+
 // IngestInboundSMS stores an inbound SMS idempotently, emits SSE events, and dispatches forwarders.
 func (s *Service) IngestInboundSMS(ctx context.Context, deviceID string, p model.SMSReceivedPayload) (model.Message, bool, error) {
 	clientMsgID := strings.TrimSpace(p.ClientMsgID)
@@ -50,6 +111,18 @@ func (s *Service) IngestInboundSMS(ctx context.Context, deviceID string, p model
 		return model.Message{}, false, err
 	}
 	carrier := strings.TrimSpace(p.Carrier)
+	if p.Slot <= 0 && strings.TrimSpace(p.Recipient) != "" {
+		slot, label, derr := s.resolveRecipientSlot(ctx, dev, p.Recipient)
+		if derr == nil {
+			p.Slot = slot
+			if carrier == "" {
+				carrier = label
+			}
+			if refreshed, gerr := s.store.GetDevice(ctx, deviceID); gerr == nil {
+				dev = refreshed
+			}
+		}
+	}
 	if carrier == "" && p.Slot > 0 {
 		for _, sim := range dev.Sims {
 			if sim.Slot == p.Slot && sim.Carrier != "" {

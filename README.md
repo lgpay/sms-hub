@@ -47,7 +47,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 1. 在 Web 控制台 **设备管理** 添加设备并切换到 **「iOS 快捷指令」** 选项卡，复制推送 URL 与 `Authorization` 请求头。
 2. 在 iPhone **快捷指令 → 自动化 → + → 信息** 中设置触发关键词（如包含 `验证码`、`【` 等，可建多条），选择 **立即运行**。
-3. 添加 **获取 URL 内容** 动作（`POST`，请求头填入 `Authorization`，JSON 请求体传入 `address` / `body` / `slot`）。同一条短信若同时触发多条关键词规则，服务端会在 30 秒内自动去重。
+3. 添加 **获取 URL 内容** 动作（`POST`，请求头填入 `Authorization`，JSON 请求体均选「文本」类型传入 `address`（发件人）/ `body`（信息内容）/ `recipient`（收件人，可选））。iOS 没有卡槽信息，服务端会按 `recipient` 收件号码自动归入对应卡槽，可在设备「设置」中为其设置别名。同一条短信若同时触发多条关键词规则，服务端会在 30 秒内自动去重。
 
 ---
 

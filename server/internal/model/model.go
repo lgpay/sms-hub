@@ -424,6 +424,8 @@ type SMSReceivedPayload struct {
 	Address     string `json:"address"`
 	Body        string `json:"body"`
 	ReceivedAt  int64  `json:"received_at"`
+	// Recipient is the receiving phone number reported by clients without SIM slot info (e.g. iOS Shortcuts).
+	Recipient string `json:"recipient,omitempty"`
 }
 
 // SyncSMSItem represents one historical SMS record uploaded via /api/device/sync.

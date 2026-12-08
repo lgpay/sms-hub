@@ -60,7 +60,7 @@ export function formatFullTime(ms: number): string {
 }
 
 export function formatSimBadge(sim: SimInfo): string {
-  const label = sim.alias?.trim() || sim.carrier?.trim()
+  const label = sim.alias?.trim() || sim.carrier?.trim() || sim.number?.trim()
   return label ? `SIM${sim.slot} · ${label}` : `SIM${sim.slot}`
 }
 
@@ -69,7 +69,7 @@ export function formatMessageSim(msg: Message, devicesById: Map<string, Device>)
   const dev = devicesById.get(msg.device_id)
   const simFromDev = dev?.sims.find((s) => s.slot === msg.slot)
   const alias = msg.sim_alias?.trim() || simFromDev?.alias?.trim() || ''
-  const carrier = msg.carrier?.trim() || simFromDev?.carrier?.trim() || ''
+  const carrier = msg.carrier?.trim() || simFromDev?.carrier?.trim() || simFromDev?.number?.trim() || ''
   const label = alias || carrier
   return label ? `${slotPart} · ${label}` : slotPart
 }
