@@ -123,7 +123,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-header">
-          <h3 className="card-title">短信存储与保留策略</h3>
+          <h3 className="card-title">短信保留策略</h3>
         </div>
         <form onSubmit={handleSaveRetention}>
           <div
@@ -173,7 +173,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
       <div className="grid-2" style={{ marginBottom: 16 }}>
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">对外 API Key 管理</h3>
+            <h3 className="card-title">对外接口密钥（API Key）</h3>
           </div>
           <form
             onSubmit={handleCreateKey}
@@ -182,7 +182,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
             <input
               className="input"
               style={{ flex: 1, minWidth: 180 }}
-              placeholder="Key 用途备注（如：n8n / 脚本）"
+              placeholder="输入用途说明（如：内部系统对接 / 自动化脚本）"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               required
@@ -252,7 +252,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">修改管理员密码</h3>
+            <h3 className="card-title">管理员密码</h3>
           </div>
           <form onSubmit={handleChangePassword}>
             <div className="form-field">
@@ -285,7 +285,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">REST API 调用示例（/api/v1/*）</h3>
+          <h3 className="card-title">接口调用示例（/api/v1/*）</h3>
         </div>
         <div className="code-box">{`# 1. 查询设备列表
 curl -H "Authorization: Bearer <API_KEY>" "${origin}/api/v1/devices"

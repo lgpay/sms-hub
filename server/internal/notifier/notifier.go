@@ -62,7 +62,7 @@ func (m ForwardMessage) FormatTime() string {
 func (m ForwardMessage) FormatPlainText() string {
 	title := "📩 收到新短信"
 	if m.IsTest {
-		title = "🔔 sms-hub 通道测试"
+		title = "🔔 来信 · 通道连通测试"
 	}
 	devName := strings.TrimSpace(m.DeviceName)
 	if devName == "" {

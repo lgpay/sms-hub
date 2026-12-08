@@ -22,6 +22,7 @@ interface Props {
   onChangeSlot: (slot: number) => void
   onChangeSearch: (q: string) => void
   onRefresh: () => void
+  onGoDevices?: () => void
 }
 
 export function MessagesView({
@@ -36,6 +37,7 @@ export function MessagesView({
   onChangeSlot,
   onChangeSearch,
   onRefresh,
+  onGoDevices,
 }: Props) {
   const [viewMode, setViewMode] = useState<'timeline' | 'conversations'>('timeline')
   const [selectedAddress, setSelectedAddress] = useState<string>('')
@@ -170,7 +172,7 @@ export function MessagesView({
             </span>
             <button
               type="button"
-              className="btn btn-sm btn-danger"
+              className="btn btn-sm btn-ghost-danger"
               disabled={deleting}
               onClick={() => handleDeleteSingle(m)}
             >
@@ -269,7 +271,7 @@ export function MessagesView({
                   </span>
                 ))
               ) : (
-                <span>暂未上报 SIM 信息</span>
+                <span>待同步卡槽信息</span>
               )}
             </div>
           </button>
@@ -374,7 +376,23 @@ export function MessagesView({
           )}
 
           {messages.length === 0 ? (
-            <div className="empty-state">暂无匹配的短信记录</div>
+            devices.length === 0 && !searchQuery && slotFilter === 0 ? (
+              <div className="empty-state">
+                <div style={{ fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+                  尚未接入任何设备
+                </div>
+                <div style={{ fontSize: 13, marginBottom: 14 }}>
+                  添加手机设备并完成扫码配对后，收到的短信将自动汇总至此
+                </div>
+                {onGoDevices && (
+                  <button type="button" className="btn btn-primary" onClick={onGoDevices}>
+                    立即添加设备
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="empty-state">暂无匹配的短信记录</div>
+            )
           ) : viewMode === 'timeline' ? (
             <div className="msg-list">{messages.map(renderMessageCard)}</div>
           ) : (

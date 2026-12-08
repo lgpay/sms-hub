@@ -85,6 +85,24 @@ button {
   font-weight: 700;
 }
 
+.brand-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  object-fit: cover;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  flex-shrink: 0;
+}
+
+.login-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+  flex-shrink: 0;
+}
+
 .nav-tabs {
   display: flex;
   align-items: center;
@@ -220,6 +238,51 @@ button {
 
 .btn-danger:hover:not(:disabled) {
   background: var(--danger-soft);
+}
+
+.btn-ghost-danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn-ghost-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: #fecaca;
+}
+
+.tab-bar {
+  display: inline-flex;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tab-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.section-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .btn-sm {
@@ -381,25 +444,6 @@ button {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
-.composer-card {
-  margin-bottom: 14px;
-  background: #fbfdff;
-  border: 1px solid #dbeafe;
-}
-
-.composer-grid {
-  display: grid;
-  grid-template-columns: 1fr 180px 180px;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.composer-bottom {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-
 .msg-list {
   display: flex;
   flex-direction: column;
@@ -556,6 +600,10 @@ th {
   font-size: 12px;
 }
 
+tbody tr:hover {
+  background: #fafcff;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -629,8 +677,7 @@ th {
 @media (max-width: 900px) {
   .inbox-layout,
   .conv-grid,
-  .grid-2,
-  .composer-grid {
+  .grid-2 {
     grid-template-columns: 1fr;
   }
   .topbar {

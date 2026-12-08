@@ -42,7 +42,7 @@ object SimHelper {
         }
         return list.map { info ->
             val slot = if (info.simSlotIndex >= 0) info.simSlotIndex + 1 else 0
-            // Prefer displayName (e.g. "中国电信", "CMHK") because carrierName on some ROMs prefixes emergency status.
+            // Prefer user-visible displayName over raw carrierName.
             val display = info.displayName?.toString()?.trim().orEmpty()
             val carrier = display.ifEmpty { info.carrierName?.toString()?.trim().orEmpty() }
             val number = readPhoneNumberSafe(sm, info)

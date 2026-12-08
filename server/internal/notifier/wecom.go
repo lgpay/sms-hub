@@ -170,7 +170,7 @@ func (w *WeComNotifier) postMessage(ctx context.Context, token string, msg Forwa
 func formatWeComMarkdown(msg ForwardMessage) string {
 	title := "📩 收到新短信"
 	if msg.IsTest {
-		title = "🔔 sms-hub 通道测试"
+		title = "🔔 来信 · 通道连通测试"
 	}
 	devName := strings.TrimSpace(msg.DeviceName)
 	if devName == "" {

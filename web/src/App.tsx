@@ -136,8 +136,8 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-badge">S</div>
-          <span>sms-hub</span>
+          <img src="/logo.png" alt="来信" className="brand-logo" />
+          <span>来信</span>
         </div>
 
         <nav className="nav-tabs">
@@ -146,7 +146,7 @@ export function App() {
             className={`nav-tab ${tab === 'messages' ? 'active' : ''}`}
             onClick={() => setTab('messages')}
           >
-            短信汇总
+            短信列表
           </button>
           <button
             type="button"
@@ -167,7 +167,7 @@ export function App() {
             className={`nav-tab ${tab === 'settings' ? 'active' : ''}`}
             onClick={() => setTab('settings')}
           >
-            API 与设置
+            系统设置
           </button>
         </nav>
 
@@ -200,6 +200,7 @@ export function App() {
               void loadDevices()
               void loadMessages()
             }}
+            onGoDevices={() => setTab('devices')}
           />
         )}
 

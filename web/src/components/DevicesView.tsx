@@ -136,30 +136,30 @@ export function DevicesView({ devices, onChanged }: Props) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-header">
-          <h3 className="card-title">新增手机设备</h3>
+          <h3 className="card-title">添加设备</h3>
         </div>
         <form onSubmit={handleCreate} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <input
             className="input"
             style={{ maxWidth: 320 }}
-            placeholder="设备名称（如：小米9 双卡收信机）"
+            placeholder="输入设备名称（如：办公手机 / 备用设备 01）"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             required
           />
           <button type="submit" className="btn btn-primary" disabled={creating}>
-            {creating ? '创建中...' : '+ 新增设备并生成配对二维码'}
+            {creating ? '创建中...' : '+ 添加设备'}
           </button>
         </form>
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">已添加设备 ({devices.length})</h3>
+          <h3 className="card-title">已接入设备 ({devices.length})</h3>
         </div>
 
         {devices.length === 0 ? (
-          <div className="empty-state">尚未添加任何设备，请先在上方新增设备获取配对二维码</div>
+          <div className="empty-state">尚未添加任何设备，请先在上方添加设备获取配对二维码</div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -167,8 +167,8 @@ export function DevicesView({ devices, onChanged }: Props) {
                 <tr>
                   <th>设备名称</th>
                   <th>设备型号 / 系统</th>
-                  <th>双卡识别与别名</th>
-                  <th>最近推送时间</th>
+                  <th>卡槽与别名</th>
+                  <th>最近活跃时间</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -180,7 +180,6 @@ export function DevicesView({ devices, onChanged }: Props) {
                         <strong>{d.name}</strong>
                         {!d.enabled && <span className="badge badge-danger">已禁用</span>}
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>ID: {d.id}</div>
                     </td>
                     <td style={{ fontSize: 13 }}>
                       <div>{d.model || '-'}</div>
@@ -209,14 +208,14 @@ export function DevicesView({ devices, onChanged }: Props) {
                     <td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button type="button" className="btn btn-sm" onClick={() => openEdit(d)}>
-                          编辑/别名
+                          设置
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm"
                           onClick={() => handleResetToken(d)}
                         >
-                          重置 Token / 二维码
+                          重新配对
                         </button>
                         <button
                           type="button"
@@ -254,7 +253,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                 },
                 body: JSON.stringify({
                   address: 'iOS-Test',
-                  body: '【sms-hub】iOS 快捷指令连通测试成功，验证码 884210',
+                  body: '【来信】快捷指令连通测试成功，验证码 884210',
                   slot: 1,
                 }),
               })
@@ -282,20 +281,20 @@ export function DevicesView({ devices, onChanged }: Props) {
           return (
             <div className="modal-backdrop">
               <div className="modal" style={{ maxWidth: 560 }}>
-                <h3 style={{ marginTop: 0, marginBottom: 8 }}>设备配对配置（Token 仅展示一次）</h3>
+                <h3 style={{ marginTop: 0, marginBottom: 8 }}>设备配对配置（凭证仅展示一次）</h3>
                 <div style={{ marginBottom: 12, fontWeight: 600 }}>设备：{tokenModal.name}</div>
 
-                <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                <div className="tab-bar">
                   <button
                     type="button"
-                    className={`btn btn-sm ${modalTab === 'android' ? 'btn-primary' : ''}`}
+                    className={`tab-btn ${modalTab === 'android' ? 'active' : ''}`}
                     onClick={() => setModalTab('android')}
                   >
                     Android 扫码配对
                   </button>
                   <button
                     type="button"
-                    className={`btn btn-sm ${modalTab === 'ios' ? 'btn-primary' : ''}`}
+                    className={`tab-btn ${modalTab === 'ios' ? 'active' : ''}`}
                     onClick={() => setModalTab('ios')}
                   >
                     iOS 快捷指令
@@ -314,7 +313,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                 {modalTab === 'android' ? (
                   <div>
                     <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 10 }}>
-                      打开手机端 sms-hub App 点击「<strong>扫码配置</strong>」，扫描下方二维码即可自动填入服务器地址与 Token。
+                      打开手机端「来信」App，点击「<strong>扫码配对服务器</strong>」扫描下方二维码即可完成绑定。
                     </p>
                     {qrDataUrl && (
                       <div
@@ -333,7 +332,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                     )}
 
                     <div className="form-label" style={{ marginBottom: 4 }}>
-                      Device Token
+                      设备凭证（Device Token）
                     </div>
                     <div className="code-box" style={{ marginBottom: 14 }}>
                       {tokenModal.token}
@@ -443,7 +442,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                 <label className="form-label">SIM1 自定义别名</label>
                 <input
                   className="input"
-                  placeholder="例如：主号电信（留空显示运营商名称）"
+                  placeholder="例如：主卡 / 工作号（留空则显示运营商名称）"
                   value={sim1Alias}
                   onChange={(e) => setSim1Alias(e.target.value)}
                 />
@@ -452,7 +451,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                 <label className="form-label">SIM2 自定义别名</label>
                 <input
                   className="input"
-                  placeholder="例如：香港副卡 CMHK"
+                  placeholder="例如：副卡 / 业务号（留空则显示运营商名称）"
                   value={sim2Alias}
                   onChange={(e) => setSim2Alias(e.target.value)}
                 />

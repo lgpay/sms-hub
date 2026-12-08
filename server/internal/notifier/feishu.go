@@ -182,7 +182,7 @@ func buildFeishuCard(msg ForwardMessage) map[string]any {
 	title := fmt.Sprintf("收到新短信 · %s", devName)
 	template := "blue"
 	if msg.IsTest {
-		title = fmt.Sprintf("sms-hub 通道测试 · %s", devName)
+		title = fmt.Sprintf("来信 · 通道连通测试 (%s)", devName)
 		template = "turquoise"
 	}
 	return map[string]any{
@@ -225,7 +225,7 @@ func buildFeishuPost(msg ForwardMessage) map[string]any {
 	}
 	title := fmt.Sprintf("收到新短信 · %s", devName)
 	if msg.IsTest {
-		title = fmt.Sprintf("sms-hub 通道测试 · %s", devName)
+		title = fmt.Sprintf("来信 · 通道连通测试 (%s)", devName)
 	}
 	return map[string]any{
 		"zh_cn": map[string]any{

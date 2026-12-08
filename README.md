@@ -1,86 +1,74 @@
-# sms-hub
+# 来信（sms-hub）
 
-极简、安全、自托管的**多设备双卡短信被动接收与转发汇总系统**。
+极简、省电、安全自托管的**多设备双卡短信汇总与自动转发系统**。
 
-- **App 端（Android）**：装在任意多台双卡手机上（`minSdk 26 / targetSdk 35`，兼容 Android 14–16 双卡），采用**收到短信即单次 HTTPS 主动推送（无心跳、无常驻后台、无状态监控）**，支持扫描 Web 端配对二维码一键配置服务器与 Token，断网时由系统 `JobScheduler` 在恢复网络后自动补推。
-- **Web 端（云服务器，单 Docker 容器）**：Go 后端内嵌 React 单页控制台与 SQLite WAL 数据库，提供多设备筛选、时间线/会话视图、验证码一键复制、设备新增/重置二维码配对、企业微信/飞书自建应用/通用 Webhook 转发（支持仅验证码/关键词/发件人过滤）、可配置保留条数（默认最新 100 条），以及对外只读/配置 REST API（`/api/v1/*`）。
-
-详细需求与架构设计见 [`REQUIREMENTS.md`](REQUIREMENTS.md)。
+- **Android 客户端（来信）**：兼容 Android 8.0–16 双卡设备，收到短信时通过单次 HTTPS 请求主动推送到服务端，无常驻后台进程、不进行心跳保活；断网时自动入队，网络恢复后由系统 `JobScheduler` 自动补推。支持扫描 Web 控制台二维码一键完成配对，并使用固定 Release 签名支持直接覆盖升级。
+- **Web 控制台（单 Docker 容器）**：Go 后端内嵌 React 单页应用与 SQLite WAL 数据库，提供实时消息流（SSE）、按设备/卡槽/关键词筛选、验证码一键提取、单条与批量删除、二维码与 iOS 快捷指令配对引导、企业微信 / 飞书 / Webhook 通道转发（支持仅验证码、关键词与发件人过滤）、可配置短信保留上限（默认最新 100 条），以及对外 REST API（`/api/v1/*`）。
 
 ---
 
-## 快速部署（云端 Docker）
-
-### 1. 使用 Docker Compose 启动
+## 快速部署（Docker Compose）
 
 ```bash
 git clone https://github.com/lgpay/sms-hub.git
 cd sms-hub
 
-# 编辑 deploy/docker-compose.yml 修改 ADMIN_PASSWORD
+# 修改 deploy/docker-compose.yml 中的 ADMIN_PASSWORD 后启动
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-默认环境变量（可在 `deploy/docker-compose.yml` 中配置）：
+常用环境变量：
 
 | 变量名 | 默认值 | 说明 |
 |---|---|---|
 | `PORT` | `8787` | 服务监听端口 |
-| `DATA_DIR` | `/data` | SQLite 数据库目录（`sms-hub.db`） |
+| `DATA_DIR` | `/data` | SQLite 数据目录（`sms-hub.db`） |
 | `ADMIN_USER` | `admin` | 初始管理员用户名（仅首次库为空时生效） |
 | `ADMIN_PASSWORD` | 空（自动生成随机密码并打印日志） | 初始管理员密码 |
 
-### 2. 配置 HTTPS 反向代理
-
-推荐将服务置于 HTTPS 反向代理之后：
-
-- **Nginx**：参考 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)（已为 `/api/admin/events` SSE 禁用缓冲）。
-- **Caddy**：参考 [`deploy/Caddyfile.example`](deploy/Caddyfile.example)（自动签发 HTTPS 证书）。
+推荐通过 Nginx（[`deploy/nginx.conf.example`](deploy/nginx.conf.example)）或 Caddy（[`deploy/Caddyfile.example`](deploy/Caddyfile.example)）配置 HTTPS 反向代理。
 
 ---
 
-## Android 手机端接入步骤
+## Android 设备接入
 
-1. 从 GitHub Releases 或 GitHub Actions (`sms-hub-android-release`) 下载并安装正式签名版 APK（支持直接覆盖升级保留本地配置；或本地用 Android Studio / Gradle 构建 `android/`）。
-2. 登录 Web 控制台 → **设备管理** → **新增设备**，系统会生成一次性 `Device Token` 并自动弹出 **设备配对二维码**（含服务器地址与 Token）。
-3. 打开手机端 **sms-hub App**（仅在收到新短信时触发单次 HTTPS `POST /api/device/sms` 推送，不运行后台常驻进程、不心跳保活）：
-   - 点击 **一键授予短信与双卡权限**（接收短信、读取短信、读取电话状态）；
-   - 点击 **扫码配置（扫描 Web 端二维码）**，直接扫描网页展示的二维码即可自动填入服务器地址与 `Device Token` 并测试连通性（也可手动粘贴后点击 **保存配置并测试连接**）；
-   - 如需将装机前或离线期间收到的短信补入服务器，可点击 **手动同步最近 50 条短信**。
+1. 从 GitHub Releases 下载并安装 **来信**正式签名 APK（支持后续版本直接覆盖升级并保留本地配置）。
+2. 登录 Web 控制台 → **设备管理** → **添加设备**，页面会自动弹出设备配对二维码。
+3. 打开手机端 **来信** App：
+   - 按提示授予短信与设备卡槽权限（授权完成后提示自动收起）；
+   - 点击 **扫码配对服务器** 扫描网页二维码，自动保存服务器地址、设备凭证并验证连通性；
+   - 如需将装机前或历史短信同步到控制台，可点击 **同步最近 50 条本机短信**。
 
 ---
 
-## iOS 设备接入步骤（快捷指令）
+## iOS 设备接入（快捷指令）
 
-受限于 iOS 系统沙盒，第三方 App 无法后台监听系统短信，可通过 iPhone 自带 **快捷指令（iOS 17+ 支持免确认立即运行）** 直接推送到 `POST /api/device/sms`：
+受 iOS 系统沙盒限制，可通过自带 **快捷指令（iOS 17+ 支持免确认「立即运行」）** 推送到 `POST /api/device/sms`：
 
-1. 登录 Web 控制台 → **设备管理** → **新增设备**，切换到 **「iOS 快捷指令」** 选项卡获取推送 URL 与 `Authorization` 请求头。
-2. 打开 iPhone **快捷指令** → **自动化** → **+** → **信息**：
-   - 设置关键词触发（如信息包含 `验证码`、`【`，可按需建多条自动化），并选择 **立即运行**；
-   - 添加动作 **获取 URL 内容**：方法选 `POST`，添加 `Authorization: Bearer dev_...` 请求头；
-   - 请求体选 `JSON`，添加 `address`（选变量 **信息发件人**）、`body`（选变量 **信息内容**）、`slot`（数字 `1`）。
-3. 同一条短信若命中多条关键词自动化，服务端会在 30 秒内自动去重，不重复入库和转发。
+1. 在 Web 控制台 **设备管理** 添加设备并切换到 **「iOS 快捷指令」** 选项卡，复制推送 URL 与 `Authorization` 请求头。
+2. 在 iPhone **快捷指令 → 自动化 → + → 信息** 中设置触发关键词（如包含 `验证码`、`【` 等，可建多条），选择 **立即运行**。
+3. 添加 **获取 URL 内容** 动作（`POST`，请求头填入 `Authorization`，JSON 请求体传入 `address` / `body` / `slot`）。同一条短信若同时触发多条关键词规则，服务端会在 30 秒内自动去重。
 
 ---
 
 ## 对外 REST API（`/api/v1/*`）
 
-在控制台 **API 与设置** 页面创建 `API Key` 后，在请求头携带 `Authorization: Bearer <API_KEY>`：
+在控制台 **系统设置** 页面创建 `API Key` 后，在请求头携带 `Authorization: Bearer <API_KEY>`：
 
-- `GET /api/v1/devices`：查询所有设备名称、最近活跃时间与双卡信息
+- `GET /api/v1/devices`：查询已接入设备及卡槽信息
 - `GET /api/v1/messages?device_id=&slot=&address=&q=&limit=50&offset=0`：查询汇总短信
-- `GET /api/v1/channels`：查看转发通道（密钥已脱敏）
-- `POST /api/v1/channels/{id}/test`：触发指定通道发送测试消息
+- `GET /api/v1/channels`：查看转发通道列表（密钥已脱敏）
+- `POST /api/v1/channels/{id}/test`：触发指定通道连通性测试
 
 ---
 
-## 本地开发
+## 本地开发与测试
 
 ```bash
-# 1. 构建前端并嵌入 Go
+# 1. 构建前端并嵌入 Go 服务端
 cd web && npm install && npm run build:embed
 
-# 2. 运行 Go 测试与服务端
+# 2. 运行服务端测试与本地启动
 cd ../server
 go test -v ./...
 ADMIN_PASSWORD=devpass123 go run ./cmd/sms-hub

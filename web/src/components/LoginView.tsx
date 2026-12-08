@@ -29,12 +29,12 @@ export function LoginView({ onLogin }: Props) {
   return (
     <div className="login-page">
       <div className="card login-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
-          <div className="brand-badge">S</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
+          <img src="/logo.png" alt="来信" className="login-logo" />
           <div>
-            <div style={{ fontWeight: 700, fontSize: 18 }}>sms-hub</div>
+            <div style={{ fontWeight: 700, fontSize: 19 }}>来信</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              多设备双卡短信汇总与转发中心
+              多设备短信汇总与自动转发系统
             </div>
           </div>
         </div>
@@ -64,7 +64,7 @@ export function LoginView({ onLogin }: Props) {
             />
           </div>
           <button className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
-            {loading ? '正在登录...' : '登录控制台'}
+            {loading ? '正在登录...' : '登录系统'}
           </button>
         </form>
       </div>

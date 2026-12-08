@@ -422,7 +422,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                   className="input"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="例如：我的企微短信通知"
+                  placeholder="例如：默认通知群 / 业务告警"
                   required
                 />
               </div>
@@ -435,9 +435,9 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                   disabled={!!editingId}
                   onChange={(e) => setType(e.target.value as ChannelType)}
                 >
-                  <option value="wecom_app">企业微信自建应用 (wecom_app)</option>
-                  <option value="feishu_app">飞书自建应用 (feishu_app)</option>
-                  <option value="webhook">通用 Webhook (webhook)</option>
+                  <option value="wecom_app">企业微信应用</option>
+                  <option value="feishu_app">飞书应用</option>
+                  <option value="webhook">通用 Webhook</option>
                 </select>
               </div>
 
@@ -583,7 +583,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       placeholder={
                         editingId
                           ? '留空表示保持原值不变'
-                          : '用于计算 X-SmsHub-Signature: sha256=...'
+                          : '可选，用于生成请求头 HMAC-SHA256 签名'
                       }
                     />
                   </div>
@@ -627,7 +627,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       className="input"
                       value={includeKeywordsText}
                       onChange={(e) => setIncludeKeywordsText(e.target.value)}
-                      placeholder="例如：银行, 验证码, 账单"
+                      placeholder="例如：验证码, 动态码, 通知"
                     />
                   </div>
                   <div className="form-field">
@@ -636,7 +636,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       className="input"
                       value={excludeKeywordsText}
                       onChange={(e) => setExcludeKeywordsText(e.target.value)}
-                      placeholder="例如：退订, 回TD, 广告"
+                      placeholder="例如：退订, 营销, 广告"
                     />
                   </div>
                 </div>
@@ -647,7 +647,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       className="input"
                       value={includeSendersText}
                       onChange={(e) => setIncludeSendersText(e.target.value)}
-                      placeholder="例如：10086, 95588"
+                      placeholder="例如：指定服务号前缀（留空不限）"
                     />
                   </div>
                   <div className="form-field" style={{ marginBottom: 0 }}>
@@ -656,7 +656,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                       className="input"
                       value={excludeSendersText}
                       onChange={(e) => setExcludeSendersText(e.target.value)}
-                      placeholder="例如：1069"
+                      placeholder="例如：营销号段前缀"
                     />
                   </div>
                 </div>

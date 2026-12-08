@@ -118,12 +118,12 @@ func (d *Dispatcher) TestChannel(ctx context.Context, ch model.Channel) (*model.
 	sample := ForwardMessage{
 		MessageID:  "",
 		DeviceID:   "test-device",
-		DeviceName: "测试设备 (sms-hub)",
+		DeviceName: "测试设备",
 		Slot:       1,
-		SimAlias:   "主号测试",
-		Carrier:    "中国电信",
-		Address:    "10001",
-		Body:       "【sms-hub】这是一条转发通道测试消息，验证码 123456。",
+		SimAlias:   "卡槽 1",
+		Carrier:    "",
+		Address:    "系统测试",
+		Body:       "【来信】这是一条转发通道连通性测试消息，验证码 123456。",
 		MsgTime:    time.Now().UnixMilli(),
 		IsTest:     true,
 	}

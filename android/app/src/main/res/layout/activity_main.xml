@@ -12,181 +12,336 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Status Card -->
+        <!-- Brand Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#FFFFFF"
-            android:elevation="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:paddingBottom="16dp">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_brand_logo" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="#0F172A"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="多设备短信自动推送客户端"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvStatusBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_warn"
+                android:paddingStart="12dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="5dp"
+                android:text="待配对"
+                android:textColor="#B45309"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Permission Reminder Banner (auto-hidden once granted) -->
+        <LinearLayout
+            android:id="@+id/cardPermissions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_banner_warn"
             android:orientation="vertical"
-            android:padding="16dp"
-            android:layout_marginBottom="14dp">
+            android:padding="14dp"
+            android:visibility="visible">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="运行状态"
-                android:textColor="#0F172A"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:id="@+id/tvConnectionStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="工作模式：收到短信即主动推送（无心跳 / 无常驻后台）"
-                android:textColor="#1E293B"
+                android:text="需要开启短信与设备卡槽权限"
+                android:textColor="#92400E"
                 android:textSize="14sp"
-                android:layout_marginBottom="6dp" />
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvSimInfo"
+                android:id="@+id/tvPermissionDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="双卡识别：等待权限/检测"
-                android:textColor="#475569"
-                android:textSize="13sp"
-                android:layout_marginBottom="6dp" />
-
-            <TextView
-                android:id="@+id/tvQueueCount"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="待补推短信队列：0 条"
-                android:textColor="#475569"
-                android:textSize="13sp"
-                android:layout_marginBottom="10dp" />
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="10dp"
+                android:text="仅用于在新短信到达时识别来源卡槽并即时转发。"
+                android:textColor="#B45309"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnGrantPermissions"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="一键授予短信与双卡权限" />
+                android:layout_height="40dp"
+                android:background="@drawable/bg_primary_btn"
+                android:text="一键授予所需权限"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Config Card -->
+        <!-- Service Status & Mode Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#FFFFFF"
-            android:elevation="2dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:padding="16dp"
-            android:layout_marginBottom="14dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="服务器接入配置"
-                android:textColor="#0F172A"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="10dp" />
-
-            <Button
-                android:id="@+id/btnScanQr"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="📷 扫码配置（扫描 Web 端二维码）"
-                android:layout_marginBottom="12dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="服务器地址 (https:// 或内网 http://)"
-                android:textColor="#64748B"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etServerUrl"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="https://sms.example.com"
-                android:inputType="textUri|textNoSuggestions"
-                android:singleLine="true"
-                android:layout_marginBottom="10dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Device Token"
-                android:textColor="#64748B"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etDeviceToken"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="dev_..."
-                android:inputType="textVisiblePassword|textNoSuggestions"
-                android:singleLine="true"
-                android:layout_marginBottom="10dp" />
+            android:padding="16dp">
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchReceiveEnabled"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="启用短信自动接收并推送（无常驻后台）"
-                android:layout_marginBottom="10dp" />
+                android:text="自动接收并转发新短信"
+                android:textColor="#0F172A"
+                android:textSize="15sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btnSaveAndTest"
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="保存配置并测试连接"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="12dp"
+                android:text="收到短信时单次推送至服务器，无常驻后台进程、不消耗额外电量。"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="10dp"
+                android:background="#F1F5F9" />
+
+            <TextView
+                android:id="@+id/tvServerSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="绑定服务：尚未配对"
+                android:textColor="#334155"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvSimInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="卡槽状态：待检测"
+                android:textColor="#334155"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvQueueCount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="待补推队列：0 条"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Pairing & Config Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="服务配对"
+                android:textColor="#0F172A"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="12dp"
+                android:text="在 Web 控制台添加设备后，使用下方扫码功能即可完成自动配对。"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnScanQr"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_primary_btn"
+                android:text="扫码配对服务器"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnToggleManual"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="6dp"
+                android:text="手动配置服务器地址与凭证 ▾"
+                android:textAllCaps="false"
+                android:textColor="#2563EB"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/layoutManualConfig"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:text="服务器地址"
+                    android:textColor="#475569"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etServerUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_input"
+                    android:hint="https://sms.example.com"
+                    android:inputType="textUri|textNoSuggestions"
+                    android:padding="10dp"
+                    android:singleLine="true"
+                    android:textColor="#0F172A"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:text="设备凭证（Device Token）"
+                    android:textColor="#475569"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etDeviceToken"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_input"
+                    android:hint="dev_..."
+                    android:inputType="textVisiblePassword|textNoSuggestions"
+                    android:padding="10dp"
+                    android:singleLine="true"
+                    android:textColor="#0F172A"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnSaveAndTest"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_secondary_btn"
+                    android:text="保存并验证连接"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- History Sync & Activity Log Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
             <Button
                 android:id="@+id/btnSyncHistory"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="手动同步最近 50 条短信" />
-        </LinearLayout>
-
-        <!-- Logs Card -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#FFFFFF"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
+                android:layout_height="42dp"
+                android:background="@drawable/bg_secondary_btn"
+                android:text="同步最近 50 条本机短信"
+                android:textAllCaps="false"
+                android:textColor="#0F172A"
+                android:textSize="14sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
+                android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
-                android:layout_marginBottom="8dp">
+                android:orientation="horizontal">
 
-                <TextView
+                <Button
+                    android:id="@+id/btnToggleLogs"
+                    style="?android:attr/borderlessButtonStyle"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
-                    android:text="最近运行日志 (最多30条)"
-                    android:textColor="#0F172A"
-                    android:textSize="16sp"
+                    android:gravity="start|center_vertical"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="8dp"
+                    android:text="运行记录 ▾"
+                    android:textAllCaps="false"
+                    android:textColor="#475569"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btnClearLogs"
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="清空" />
+                    android:layout_height="36dp"
+                    android:text="清空"
+                    android:textAllCaps="false"
+                    android:textColor="#64748B"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvLogs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:background="#0F172A"
                 android:fontFamily="monospace"
                 android:padding="10dp"
-                android:text="暂无日志"
+                android:text="暂无运行记录"
                 android:textColor="#E2E8F0"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

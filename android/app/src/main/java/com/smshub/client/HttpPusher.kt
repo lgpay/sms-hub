@@ -40,18 +40,18 @@ object HttpPusher {
                 if (resp.isSuccessful) {
                     val obj = runCatching { JSONObject(raw) }.getOrNull()
                     val name = obj?.optString("device_name").orEmpty()
-                    val msg = if (name.isNotBlank()) "连接成功（设备：$name）" else "连接成功"
-                    LogStore.append(appCtx, "HTTP 测试连接成功 -> $name")
+                    val msg = if (name.isNotBlank()) "连接验证通过（设备：$name）" else "连接验证通过"
+                    LogStore.append(appCtx, "连接验证通过${if (name.isNotBlank()) "：$name" else ""}")
                     true to msg
                 } else {
                     val err = parseError(raw, resp.code)
-                    LogStore.append(appCtx, "HTTP 测试连接失败: $err")
+                    LogStore.append(appCtx, "连接验证失败：$err")
                     false to err
                 }
             }
         } catch (e: Exception) {
             val msg = e.message ?: e.javaClass.simpleName
-            LogStore.append(appCtx, "HTTP 测试连接异常: $msg")
+            LogStore.append(appCtx, "连接验证异常：$msg")
             false to msg
         }
     }
@@ -125,7 +125,7 @@ object HttpPusher {
                 val raw = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     val inserted = runCatching { JSONObject(raw).optInt("inserted", 0) }.getOrDefault(0)
-                    val msg = "读取 ${items.length()} 条历史短信，新增入库 $inserted 条"
+                    val msg = "已读取本机短信 ${items.length()} 条，新增入库 $inserted 条"
                     LogStore.append(appCtx, msg)
                     true to msg
                 } else {
@@ -152,8 +152,8 @@ object HttpPusher {
 
     private fun buildMetadataJson(context: Context): JSONObject {
         val appVer = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.4.0"
-        }.getOrDefault("0.4.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
 
         return JSONObject().apply {
             put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
