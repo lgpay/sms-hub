@@ -174,9 +174,11 @@ export function App() {
         <div className="topbar-right">
           <span className="sse-pill" title="实时事件连接状态">
             <span className={`dot ${sseConnected ? 'online' : ''}`} />
-            <span>{sseConnected ? '实时同步' : '重连中'}</span>
+            <span className="hide-xs">{sseConnected ? '实时同步' : '重连中'}</span>
           </span>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{user.username}</span>
+          <span className="hide-xs" style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+            {user.username}
+          </span>
           <button type="button" className="btn btn-sm" onClick={handleLogout}>
             退出
           </button>

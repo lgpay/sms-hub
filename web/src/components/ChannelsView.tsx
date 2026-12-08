@@ -296,7 +296,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
           </div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr>
                   <th>通道名称</th>
@@ -310,26 +310,26 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
               <tbody>
                 {channels.map((ch) => (
                   <tr key={ch.id}>
-                    <td>
+                    <td data-label="通道名称">
                       <strong>{ch.name}</strong>
                     </td>
-                    <td>
+                    <td data-label="类型">
                       <span className="badge">{CHANNEL_LABELS[ch.type]}</span>
                     </td>
-                    <td>
+                    <td data-label="生效设备">
                       {ch.device_scope === 'all'
                         ? '全部设备'
                         : `${ch.device_scope.length} 台指定设备`}
                     </td>
-                    <td style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 220 }}>
+                    <td data-label="过滤规则" style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 220 }}>
                       {summarizeFilter(ch.filter)}
                     </td>
-                    <td>
+                    <td data-label="状态">
                       <span className={`badge ${ch.enabled ? 'badge-success' : ''}`}>
                         {ch.enabled ? '已启用' : '已停用'}
                       </span>
                     </td>
-                    <td>
+                    <td className="td-actions">
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
                           type="button"
@@ -374,7 +374,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
           <div className="empty-state">暂无转发记录</div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr>
                   <th>时间</th>
@@ -386,14 +386,14 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
               <tbody>
                 {logs.map((l) => (
                   <tr key={l.id}>
-                    <td style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                    <td data-label="时间" style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {formatFullTime(l.created_at)}
                     </td>
-                    <td>
+                    <td data-label="通道">
                       {l.channel_name || l.channel_id}{' '}
                       {l.message_id === '' && <span className="badge">测试</span>}
                     </td>
-                    <td>
+                    <td data-label="状态">
                       <span
                         className={`badge ${
                           l.status === 'success' ? 'badge-success' : 'badge-danger'
@@ -402,7 +402,7 @@ export function ChannelsView({ devices, channels, logs, onChanged }: Props) {
                         {l.status === 'success' ? '成功' : '失败'}
                       </span>
                     </td>
-                    <td style={{ fontSize: 12, wordBreak: 'break-all' }}>{l.response}</td>
+                    <td data-label="详情" style={{ fontSize: 12, wordBreak: 'break-all' }}>{l.response}</td>
                   </tr>
                 ))}
               </tbody>

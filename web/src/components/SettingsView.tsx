@@ -196,7 +196,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
             <div className="empty-state">暂无对外 API Key</div>
           ) : (
             <div className="table-wrap">
-              <table>
+              <table className="responsive-table">
                 <thead>
                   <tr>
                     <th>名称 / 前缀</th>
@@ -208,7 +208,7 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
                 <tbody>
                   {apiKeys.map((k) => (
                     <tr key={k.id}>
-                      <td>
+                      <td data-label="名称 / 前缀">
                         <div>
                           <strong>{k.name}</strong>
                         </div>
@@ -216,15 +216,15 @@ export function SettingsView({ apiKeys, onChanged }: Props) {
                           {k.key_prefix}...
                         </div>
                       </td>
-                      <td>
+                      <td data-label="状态">
                         <span className={`badge ${k.enabled ? 'badge-success' : ''}`}>
                           {k.enabled ? '启用' : '禁用'}
                         </span>
                       </td>
-                      <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <td data-label="最近使用" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {formatFullTime(k.last_used_at)}
                       </td>
-                      <td>
+                      <td className="td-actions">
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button
                             type="button"

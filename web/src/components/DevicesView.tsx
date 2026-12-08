@@ -141,7 +141,7 @@ export function DevicesView({ devices, onChanged }: Props) {
         <form onSubmit={handleCreate} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <input
             className="input"
-            style={{ maxWidth: 320 }}
+            style={{ flex: '1 1 220px', maxWidth: 360 }}
             placeholder="输入设备名称（如：办公手机 / 备用设备 01）"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
@@ -162,7 +162,7 @@ export function DevicesView({ devices, onChanged }: Props) {
           <div className="empty-state">尚未添加任何设备，请先在上方添加设备获取配对二维码</div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr>
                   <th>设备名称</th>
@@ -175,20 +175,20 @@ export function DevicesView({ devices, onChanged }: Props) {
               <tbody>
                 {devices.map((d) => (
                   <tr key={d.id}>
-                    <td>
+                    <td data-label="设备名称">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <strong>{d.name}</strong>
                         {!d.enabled && <span className="badge badge-danger">已禁用</span>}
                       </div>
                     </td>
-                    <td style={{ fontSize: 13 }}>
+                    <td data-label="型号 / 系统" style={{ fontSize: 13 }}>
                       <div>{d.model || '-'}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {d.android_version ? `Android ${d.android_version}` : ''}{' '}
                         {d.app_version ? `· v${d.app_version}` : ''}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="卡槽与别名">
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         {d.sims?.length ? (
                           d.sims.map((s) => (
@@ -202,10 +202,10 @@ export function DevicesView({ devices, onChanged }: Props) {
                         )}
                       </div>
                     </td>
-                    <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    <td data-label="最近活跃" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       {formatFullTime(d.last_seen_at)}
                     </td>
-                    <td>
+                    <td className="td-actions">
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button type="button" className="btn btn-sm" onClick={() => openEdit(d)}>
                           设置

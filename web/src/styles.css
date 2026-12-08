@@ -680,13 +680,192 @@ tbody tr:hover {
   .grid-2 {
     grid-template-columns: 1fr;
   }
+
   .topbar {
     height: auto;
     padding: 10px 12px;
     flex-wrap: wrap;
+    gap: 8px;
   }
+
   .nav-tabs {
     order: 3;
     width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    overflow-x: visible;
+  }
+
+  .nav-tab {
+    text-align: center;
+    padding: 7px 4px;
+    font-size: 13px;
+  }
+
+  /* Horizontal swipeable device filter strip on mobile */
+  .device-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    gap: 8px;
+    scrollbar-width: none;
+  }
+
+  .device-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .device-pill {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 140px;
+    max-width: 220px;
+    padding: 8px 10px;
+  }
+
+  .conv-list {
+    max-height: 220px;
+  }
+}
+
+@media (max-width: 720px) {
+  .main-container {
+    padding: 12px 10px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .card {
+    padding: 12px;
+    border-radius: 10px;
+  }
+
+  .card-header {
+    margin-bottom: 10px;
+  }
+
+  /* Transform wide data tables into readable stacked cards on mobile */
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  table.responsive-table,
+  table.responsive-table tbody,
+  table.responsive-table tr,
+  table.responsive-table td {
+    display: block;
+    width: 100%;
+  }
+
+  table.responsive-table thead {
+    display: none;
+  }
+
+  table.responsive-table tr {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    background: var(--surface);
+  }
+
+  table.responsive-table tr:last-child {
+    margin-bottom: 0;
+  }
+
+  table.responsive-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px dashed #f1f5f9;
+    text-align: right;
+  }
+
+  table.responsive-table td::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  table.responsive-table td.td-actions {
+    border-bottom: none;
+    padding-top: 10px;
+    padding-bottom: 2px;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  table.responsive-table td.td-actions::before {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .hide-xs {
+    display: none !important;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form focus */
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+    padding: 9px 10px;
+  }
+
+  .toolbar {
+    gap: 6px;
+  }
+
+  .toolbar-search {
+    flex: 1 1 100%;
+  }
+
+  .toolbar .select {
+    flex: 1 1 auto;
+    font-size: 14px;
+    padding: 6px 8px;
+  }
+
+  .msg-item {
+    padding: 10px 12px;
+  }
+
+  .msg-head {
+    align-items: flex-start;
+  }
+
+  .msg-meta input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
+
+  .otp-btn {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal {
+    padding: 16px;
+    max-height: 90dvh;
+  }
+
+  .tab-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .tab-btn {
+    text-align: center;
   }
 }
