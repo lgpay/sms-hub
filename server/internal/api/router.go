@@ -275,10 +275,21 @@ func parseDeviceSMSRequest(r *http.Request) (model.SMSReceivedPayload, error) {
 				if strings.TrimSpace(v) != "" {
 					return strings.TrimSpace(v)
 				}
+			case json.Number:
+				if strings.TrimSpace(v.String()) != "" {
+					return strings.TrimSpace(v.String())
+				}
 			case []any:
 				for _, item := range v {
-					if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-						return strings.TrimSpace(s)
+					switch elem := item.(type) {
+					case string:
+						if strings.TrimSpace(elem) != "" {
+							return strings.TrimSpace(elem)
+						}
+					case json.Number:
+						if strings.TrimSpace(elem.String()) != "" {
+							return strings.TrimSpace(elem.String())
+						}
 					}
 				}
 			}

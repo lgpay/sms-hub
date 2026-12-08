@@ -78,6 +78,11 @@ class SmsReceiver : BroadcastReceiver() {
             LogStore.append(appCtx, "收到短信 [SIM$slot] $address (${body.length}字)")
         }
 
+        val cfg = AppConfig(appCtx)
+        if (cfg.serverUrl.isBlank() || cfg.deviceToken.isBlank()) {
+            return
+        }
+
         val pending = goAsync()
         pushExecutor.execute {
             try {

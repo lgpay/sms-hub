@@ -139,4 +139,29 @@ func TestIngestIdempotencyAndSync(t *testing.T) {
 	if err != nil || total != 2 || len(items) != 2 {
 		t.Fatalf("expected 2 messages retained after ingest, got total=%d len=%d err=%v", total, len(items), err)
 	}
+
+	// Recipient mapping reuses a pre-aliased slot with empty Number instead of creating an orphan slot.
+	iosDev, err := st.CreateDevice(ctx, "iPhone", auth.HashToken("dev_ios_reuse"))
+	if err != nil {
+		t.Fatalf("CreateDevice ios: %v", err)
+	}
+	if _, err := st.UpdateDeviceConfig(ctx, iosDev.ID, nil, nil, map[int]string{1: "主卡"}); err != nil {
+		t.Fatalf("UpdateDeviceConfig ios: %v", err)
+	}
+	msgA, _, err := svc.IngestInboundSMS(ctx, iosDev.ID, model.SMSReceivedPayload{
+		Address:   "10010",
+		Body:      "first number",
+		Recipient: "+86 13800001111",
+	})
+	if err != nil || msgA.Slot != 1 || msgA.SimAlias != "主卡" {
+		t.Fatalf("expected recipient to reuse pre-aliased slot 1, got slot=%d alias=%q err=%v", msgA.Slot, msgA.SimAlias, err)
+	}
+	msgB, _, err := svc.IngestInboundSMS(ctx, iosDev.ID, model.SMSReceivedPayload{
+		Address:   "10010",
+		Body:      "second number",
+		Recipient: "13900002222",
+	})
+	if err != nil || msgB.Slot != 2 {
+		t.Fatalf("expected second distinct recipient on slot 2, got slot=%d err=%v", msgB.Slot, err)
+	}
 }

@@ -82,6 +82,11 @@ object HttpPusher {
                             if (resp.isSuccessful) {
                                 queue.removeById(item.msgId)
                                 true
+                            } else if (resp.code == 400) {
+                                val raw = resp.body?.string().orEmpty()
+                                LogStore.append(appCtx, "跳过无效短信记录: ${parseError(raw, resp.code)}")
+                                queue.removeById(item.msgId)
+                                true
                             } else {
                                 val raw = resp.body?.string().orEmpty()
                                 LogStore.append(appCtx, "推送短信失败: ${parseError(raw, resp.code)}")

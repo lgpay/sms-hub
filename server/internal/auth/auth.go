@@ -147,6 +147,13 @@ func (l *LoginRateLimiter) RecordFailure(ip string) {
 	defer l.mu.Unlock()
 	now := l.nowFunc()
 	cutoff := now.Add(-l.window)
+	if len(l.failures) > 1000 {
+		for k := range l.failures {
+			if len(l.prune(k, cutoff)) == 0 {
+				delete(l.failures, k)
+			}
+		}
+	}
 	valid := l.prune(ip, cutoff)
 	valid = append(valid, now)
 	l.failures[ip] = valid

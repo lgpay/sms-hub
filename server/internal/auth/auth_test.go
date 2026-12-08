@@ -77,4 +77,14 @@ func TestLoginRateLimiter(t *testing.T) {
 	if len(lim.failures[ip]) != 0 {
 		t.Fatal("expected Reset to clear failures")
 	}
+
+	// Expired IPs are swept once map grows beyond 1000 keys.
+	for i := 0; i < 1005; i++ {
+		lim.RecordFailure("198.51.100." + string(rune('a'+(i%26))) + time.Duration(i).String())
+	}
+	now = now.Add(2 * time.Minute)
+	lim.RecordFailure("203.0.113.99")
+	if len(lim.failures) != 1 {
+		t.Fatalf("expected expired IPs swept to 1 remaining key, got %d", len(lim.failures))
+	}
 }

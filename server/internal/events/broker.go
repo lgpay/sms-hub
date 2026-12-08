@@ -16,6 +16,7 @@ type Event struct {
 // Broker fans out real-time events to subscribed SSE clients without blocking senders.
 type Broker struct {
 	mu          sync.RWMutex
+	closed      bool
 	subscribers map[chan []byte]struct{}
 }
 
@@ -30,6 +31,11 @@ func NewBroker() *Broker {
 func (b *Broker) Subscribe() (<-chan []byte, func()) {
 	ch := make(chan []byte, 32)
 	b.mu.Lock()
+	if b.closed {
+		close(ch)
+		b.mu.Unlock()
+		return ch, func() {}
+	}
 	b.subscribers[ch] = struct{}{}
 	b.mu.Unlock()
 
@@ -41,6 +47,19 @@ func (b *Broker) Subscribe() (<-chan []byte, func()) {
 		}
 		b.mu.Unlock()
 	}
+}
+
+// Close terminates all active SSE subscriber streams for fast graceful shutdown.
+func (b *Broker) Close() {
+	b.mu.Lock()
+	if !b.closed {
+		b.closed = true
+		for ch := range b.subscribers {
+			delete(b.subscribers, ch)
+			close(ch)
+		}
+	}
+	b.mu.Unlock()
 }
 
 // Publish serializes an event and delivers it to all current subscribers, dropping slow consumers.
@@ -56,11 +75,14 @@ func (b *Broker) Publish(eventType string, data any) {
 
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	if b.closed {
+		return
+	}
 	for ch := range b.subscribers {
 		select {
 		case ch <- payload:
 		default:
-			// Slow consumer drops an event rather than blocking the WebSocket hub.
+			// Slow consumer drops an event rather than blocking publishers.
 		}
 	}
 }

@@ -38,7 +38,12 @@ class OfflineQueueDb private constructor(context: Context) :
             put("envelope_json", envelopeJson)
             put("created_at", createdAt)
         }
-        writableDatabase.insertWithOnConflict("pending_sms", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        val db = writableDatabase
+        db.insertWithOnConflict("pending_sms", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        db.execSQL(
+            "DELETE FROM pending_sms WHERE id NOT IN (SELECT id FROM pending_sms ORDER BY created_at DESC LIMIT ?)",
+            arrayOf(MAX_QUEUE_SIZE.toString())
+        )
     }
 
     @Synchronized
@@ -75,6 +80,8 @@ class OfflineQueueDb private constructor(context: Context) :
     }
 
     companion object {
+        private const val MAX_QUEUE_SIZE = 200
+
         @Volatile
         private var instance: OfflineQueueDb? = null
 

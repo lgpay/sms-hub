@@ -391,6 +391,16 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	recipReq("number A msg", "+86 13800001111")
 	recipReq("number B msg", "13900002222")
 	recipReq("number A again", "13800001111")
+
+	// Numeric JSON address/body values (common in iOS Shortcuts quick tests) are accepted.
+	numReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/device/sms", strings.NewReader(`{"address":234,"body":222}`))
+	numReq.Header.Set("Content-Type", "application/json")
+	numReq.Header.Set("Authorization", "Bearer "+iosDevBody.Token)
+	numResp, err := http.DefaultClient.Do(numReq)
+	if err != nil || numResp.StatusCode != http.StatusOK {
+		t.Fatalf("numeric JSON push failed: err=%v resp=%+v", err, numResp)
+	}
+	_ = numResp.Body.Close()
 	recipListResp := doAdmin(http.MethodGet, "/api/admin/devices", nil)
 	var recipList struct {
 		Items []model.Device `json:"items"`

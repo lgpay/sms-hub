@@ -70,12 +70,12 @@ func samePhone(a, b string) bool {
 }
 
 // resolveRecipientSlot maps a receiving phone number (or SIM alias) to a device SIM slot.
-// Unknown numbers are registered as the next free slot so clients without slot info
-// (e.g. iOS Shortcuts) can still distinguish multiple receiving numbers.
+// Unknown numbers reuse an existing slot without a bound number first, then allocate the next free slot.
 func (s *Service) resolveRecipientSlot(ctx context.Context, dev *model.Device, recipient string) (int, string, error) {
 	recipient = strings.TrimSpace(recipient)
 	maxSlot := 0
-	for _, sim := range dev.Sims {
+	emptyIdx := -1
+	for i, sim := range dev.Sims {
 		if sim.Slot > maxSlot {
 			maxSlot = sim.Slot
 		}
@@ -89,18 +89,36 @@ func (s *Service) resolveRecipientSlot(ctx context.Context, dev *model.Device, r
 			}
 			return sim.Slot, label, nil
 		}
+		if strings.TrimSpace(sim.Number) == "" && (emptyIdx == -1 || sim.Slot < dev.Sims[emptyIdx].Slot) {
+			emptyIdx = i
+		}
 	}
-	if maxSlot >= 8 {
-		return 0, recipient, errors.New("too many recipient numbers")
+
+	sims := append([]model.SimInfo{}, dev.Sims...)
+	var assignedSlot int
+	var label string
+	if emptyIdx >= 0 {
+		sims[emptyIdx].Number = recipient
+		assignedSlot = sims[emptyIdx].Slot
+		label = strings.TrimSpace(sims[emptyIdx].Carrier)
+		if label == "" {
+			label = recipient
+		}
+	} else {
+		if maxSlot >= 8 {
+			return 0, recipient, errors.New("too many recipient numbers")
+		}
+		assignedSlot = maxSlot + 1
+		label = recipient
+		sims = append(sims, model.SimInfo{Slot: assignedSlot, Number: recipient})
 	}
-	sims := append(append([]model.SimInfo{}, dev.Sims...), model.SimInfo{Slot: maxSlot + 1, Number: recipient})
 	if _, err := s.store.UpdateDeviceMetadata(ctx, dev.ID, model.DeviceInfoPayload{Sims: sims}); err != nil {
 		return 0, recipient, err
 	}
 	if s.events != nil {
 		s.events.Publish("device.updated", map[string]any{"device_id": dev.ID})
 	}
-	return maxSlot + 1, recipient, nil
+	return assignedSlot, label, nil
 }
 
 // IngestInboundSMS stores an inbound SMS idempotently, emits SSE events, and dispatches forwarders.
