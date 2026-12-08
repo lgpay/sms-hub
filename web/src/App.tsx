@@ -24,7 +24,6 @@ export function App() {
 
   // Message filters
   const [selectedDeviceId, setSelectedDeviceId] = useState('')
-  const [directionFilter, setDirectionFilter] = useState('')
   const [slotFilter, setSlotFilter] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [loadingMessages, setLoadingMessages] = useState(false)
@@ -50,7 +49,6 @@ export function App() {
     try {
       const res = await api.listMessages({
         device_id: selectedDeviceId || undefined,
-        direction: directionFilter || undefined,
         slot: slotFilter || undefined,
         q: searchQuery.trim() || undefined,
         limit: 120,
@@ -60,7 +58,7 @@ export function App() {
     } finally {
       setLoadingMessages(false)
     }
-  }, [selectedDeviceId, directionFilter, slotFilter, searchQuery])
+  }, [selectedDeviceId, slotFilter, searchQuery])
 
   const loadChannelsAndLogs = useCallback(async () => {
     const [chRes, logRes] = await Promise.all([api.listChannels(), api.listForwardLogs('', 40)])
@@ -148,14 +146,14 @@ export function App() {
             className={`nav-tab ${tab === 'messages' ? 'active' : ''}`}
             onClick={() => setTab('messages')}
           >
-            短信收发
+            短信汇总
           </button>
           <button
             type="button"
             className={`nav-tab ${tab === 'devices' ? 'active' : ''}`}
             onClick={() => setTab('devices')}
           >
-            设备管理 ({devices.filter((d) => d.online).length}/{devices.length})
+            设备管理 ({devices.length})
           </button>
           <button
             type="button"
@@ -192,19 +190,16 @@ export function App() {
             messages={messages}
             totalMessages={totalMessages}
             selectedDeviceId={selectedDeviceId}
-            directionFilter={directionFilter}
             slotFilter={slotFilter}
             searchQuery={searchQuery}
             loading={loadingMessages}
             onSelectDevice={setSelectedDeviceId}
-            onChangeDirection={setDirectionFilter}
             onChangeSlot={setSlotFilter}
             onChangeSearch={setSearchQuery}
             onRefresh={() => {
               void loadDevices()
               void loadMessages()
             }}
-            onMessageSent={() => void loadMessages()}
           />
         )}
 

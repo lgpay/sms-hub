@@ -16,7 +16,7 @@ import (
 	"github.com/lgpay/sms-hub/server/internal/auth"
 	"github.com/lgpay/sms-hub/server/internal/config"
 	"github.com/lgpay/sms-hub/server/internal/events"
-	"github.com/lgpay/sms-hub/server/internal/hub"
+	"github.com/lgpay/sms-hub/server/internal/ingest"
 	"github.com/lgpay/sms-hub/server/internal/model"
 	"github.com/lgpay/sms-hub/server/internal/store"
 )
@@ -26,35 +26,29 @@ type ChannelDispatcher interface {
 	TestChannel(ctx context.Context, ch model.Channel) (*model.ForwardLog, error)
 }
 
-// Server bundles all HTTP handlers for Web UI, Admin API, Public REST API, and WS Hub.
+// Server bundles all HTTP handlers for Web UI, Admin API, Public REST API, and device push endpoints.
 type Server struct {
-	cfg         config.Config
-	store       *store.Store
-	hub         *hub.Hub
-	events      *events.Broker
-	dispatcher  ChannelDispatcher
-	limiter     *auth.LoginRateLimiter
-	webFS       fs.FS
-	mux         *http.ServeMux
-	sendTimeout time.Duration
+	cfg        config.Config
+	store      *store.Store
+	ingest     *ingest.Service
+	events     *events.Broker
+	dispatcher ChannelDispatcher
+	limiter    *auth.LoginRateLimiter
+	webFS      fs.FS
+	mux        *http.ServeMux
 }
 
 // NewServer constructs the HTTP router and registers all routes.
-func NewServer(cfg config.Config, st *store.Store, h *hub.Hub, ev *events.Broker, disp ChannelDispatcher, webFS fs.FS) *Server {
-	sendTimeout := time.Duration(cfg.SendTimeoutS) * time.Second
-	if sendTimeout <= 0 {
-		sendTimeout = 15 * time.Second
-	}
+func NewServer(cfg config.Config, st *store.Store, ing *ingest.Service, ev *events.Broker, disp ChannelDispatcher, webFS fs.FS) *Server {
 	s := &Server{
-		cfg:         cfg,
-		store:       st,
-		hub:         h,
-		events:      ev,
-		dispatcher:  disp,
-		limiter:     auth.NewLoginRateLimiter(10, time.Minute),
-		webFS:       webFS,
-		mux:         http.NewServeMux(),
-		sendTimeout: sendTimeout,
+		cfg:        cfg,
+		store:      st,
+		ingest:     ing,
+		events:     ev,
+		dispatcher: disp,
+		limiter:    auth.NewLoginRateLimiter(10, time.Minute),
+		webFS:      webFS,
+		mux:        http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -66,9 +60,8 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) registerRoutes() {
-	// Health & Device endpoints (WS + Push-only HTTP)
+	// Health & Push-only Device endpoints
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
-	s.mux.HandleFunc("GET /ws/device", s.hub.ServeWS)
 	s.mux.HandleFunc("POST /api/device/ping", s.requireDevice(s.handleDevicePing))
 	s.mux.HandleFunc("POST /api/device/sms", s.requireDevice(s.handleDevicePushSMS))
 	s.mux.HandleFunc("POST /api/device/sync", s.requireDevice(s.handleDevicePushSync))
@@ -87,10 +80,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/admin/devices/{id}", s.requireAdmin(s.handleUpdateDevice))
 	s.mux.HandleFunc("POST /api/admin/devices/{id}/reset-token", s.requireAdmin(s.handleResetDeviceToken))
 	s.mux.HandleFunc("DELETE /api/admin/devices/{id}", s.requireAdmin(s.handleDeleteDevice))
-	s.mux.HandleFunc("POST /api/admin/devices/{id}/sync", s.requireAdmin(s.handleSyncDevice))
 
 	s.mux.HandleFunc("GET /api/admin/messages", s.requireAdmin(s.handleListMessages))
-	s.mux.HandleFunc("POST /api/admin/messages/send", s.requireAdmin(s.handleSendMessage))
 
 	s.mux.HandleFunc("GET /api/admin/channels", s.requireAdmin(s.handleListChannels))
 	s.mux.HandleFunc("POST /api/admin/channels", s.requireAdmin(s.handleCreateChannel))
@@ -107,8 +98,6 @@ func (s *Server) registerRoutes() {
 	// Public REST API v1 (Bearer API Key auth)
 	s.mux.HandleFunc("GET /api/v1/devices", s.requireAPIKey(s.handleV1ListDevices))
 	s.mux.HandleFunc("GET /api/v1/messages", s.requireAPIKey(s.handleListMessages))
-	s.mux.HandleFunc("POST /api/v1/messages/send", s.requireAPIKey(s.handleSendMessage))
-	s.mux.HandleFunc("POST /api/v1/devices/{id}/sync", s.requireAPIKey(s.handleSyncDevice))
 	s.mux.HandleFunc("GET /api/v1/channels", s.requireAPIKey(s.handleV1ListChannels))
 	s.mux.HandleFunc("POST /api/v1/channels/{id}/test", s.requireAPIKey(s.handleTestChannel))
 
@@ -204,16 +193,14 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDevicePing(w http.ResponseWriter, r *http.Request) {
 	dev := r.Context().Value(ctxDeviceKey).(*model.Device)
-	var p model.HelloPayload
+	var p model.DeviceInfoPayload
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &p); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid json payload")
 			return
 		}
-	} else {
-		p.BatteryLevel = -1
 	}
-	updated, err := s.store.UpdateDevicePushMetadata(r.Context(), dev.ID, p)
+	updated, err := s.store.UpdateDeviceMetadata(r.Context(), dev.ID, p)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -240,7 +227,7 @@ func (s *Server) handleDevicePushSMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
-	msg, inserted, err := s.hub.IngestInboundSMS(r.Context(), dev.ID, "", 0, p)
+	msg, inserted, err := s.ingest.IngestInboundSMS(r.Context(), dev.ID, p)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -260,7 +247,7 @@ func (s *Server) handleDevicePushSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
-	inserted, err := s.hub.IngestSyncedMessages(r.Context(), dev.ID, p.Messages)
+	inserted, err := s.ingest.IngestSyncedMessages(r.Context(), dev.ID, p.Messages)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -422,19 +409,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 // --- Devices ---
 
-func (s *Server) listDevicesWithLiveStatus(ctx context.Context) ([]model.Device, error) {
-	devices, err := s.store.ListDevices(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range devices {
-		devices[i].Online = s.hub.IsOnline(devices[i].ID)
-	}
-	return devices, nil
-}
-
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
-	devices, err := s.listDevicesWithLiveStatus(r.Context())
+	devices, err := s.store.ListDevices(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -443,7 +419,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleV1ListDevices(w http.ResponseWriter, r *http.Request) {
-	devices, err := s.listDevicesWithLiveStatus(r.Context())
+	devices, err := s.store.ListDevices(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -503,10 +479,6 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if req.Enabled != nil && !*req.Enabled {
-		s.hub.DisconnectDevice(id)
-	}
-	dev.Online = s.hub.IsOnline(dev.ID)
 	if s.events != nil {
 		s.events.Publish("device.updated", map[string]any{"device_id": dev.ID})
 	}
@@ -528,13 +500,11 @@ func (s *Server) handleResetDeviceToken(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.hub.DisconnectDevice(id)
 	dev, err := s.store.GetDevice(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	dev.Online = s.hub.IsOnline(dev.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"device": dev,
 		"token":  rawToken,
@@ -543,7 +513,6 @@ func (s *Server) handleResetDeviceToken(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	s.hub.DisconnectDevice(id)
 	if err := s.store.DeleteDevice(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "device not found")
@@ -556,37 +525,6 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		s.events.Publish("device.deleted", map[string]any{"device_id": id})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleSyncDevice(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	var req struct {
-		Limit int    `json:"limit"`
-		Box   string `json:"box"`
-	}
-	if r.ContentLength > 0 {
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid json payload")
-			return
-		}
-	}
-	reqID, err := s.hub.SyncSMS(r.Context(), id, req.Limit, req.Box)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "device not found")
-		return
-	}
-	if errors.Is(err, hub.ErrDeviceOffline) {
-		writeError(w, http.StatusConflict, "device is offline")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"request_id": reqID,
-	})
 }
 
 // --- Messages ---
@@ -625,44 +563,6 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		"limit":  limit,
 		"offset": offset,
 	})
-}
-
-func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		DeviceID string `json:"device_id"`
-		Slot     int    `json:"slot"`
-		To       string `json:"to"`
-		Text     string `json:"text"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json payload")
-		return
-	}
-	req.DeviceID = strings.TrimSpace(req.DeviceID)
-	req.To = strings.TrimSpace(req.To)
-	if req.DeviceID == "" || req.To == "" || strings.TrimSpace(req.Text) == "" {
-		writeError(w, http.StatusBadRequest, "device_id, to, and text are required")
-		return
-	}
-	if req.Slot < 0 || req.Slot > 2 {
-		writeError(w, http.StatusBadRequest, "slot must be 1, 2, or 0")
-		return
-	}
-
-	msg, err := s.hub.SendSMS(r.Context(), req.DeviceID, req.Slot, req.To, req.Text, s.sendTimeout)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "device not found")
-		return
-	}
-	if errors.Is(err, hub.ErrDeviceOffline) {
-		writeError(w, http.StatusConflict, "device is offline")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"message": msg})
 }
 
 // --- Channels & Logs ---

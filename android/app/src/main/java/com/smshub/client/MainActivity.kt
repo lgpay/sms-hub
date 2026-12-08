@@ -2,7 +2,6 @@ package com.smshub.client
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -12,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -22,26 +23,52 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSimInfo: TextView
     private lateinit var tvQueueCount: TextView
     private lateinit var btnGrantPermissions: Button
+    private lateinit var btnScanQr: Button
     private lateinit var etServerUrl: EditText
     private lateinit var etDeviceToken: EditText
     private lateinit var switchReceiveEnabled: SwitchCompat
     private lateinit var btnSaveAndTest: Button
     private lateinit var btnSyncHistory: Button
-    private lateinit var switchRemoteSend: SwitchCompat
     private lateinit var btnClearLogs: Button
     private lateinit var tvLogs: TextView
-
-    private var suppressRemoteSwitchListener = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        GatewayService.refreshDeviceInfo(this)
         refreshAllUi()
     }
 
-    private val statusListener: (GatewaySnapshot) -> Unit = { snap ->
-        renderSnapshot(snap)
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchQrScanner()
+        } else {
+            Toast.makeText(this, "需要相机权限才能扫描配对二维码", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val qrScanLauncher = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@registerForActivityResult
+        val parsed = SmsParser.parsePairingQr(raw)
+        if (parsed == null) {
+            Toast.makeText(this, "二维码格式无效，请扫描 Web 端设备配对二维码", Toast.LENGTH_SHORT).show()
+            LogStore.append(this, "扫码失败：无效的设备配对二维码")
+            return@registerForActivityResult
+        }
+        val (serverUrl, token) = parsed
+        etServerUrl.setText(serverUrl)
+        etDeviceToken.setText(token)
+        config.serverUrl = serverUrl
+        config.deviceToken = token
+        config.receiveEnabled = true
+        switchReceiveEnabled.isChecked = true
+        LogStore.append(this, "扫码配置成功：$serverUrl")
+
+        if (missingPermissions(corePermissions()).isNotEmpty()) {
+            requestMissingPermissions(corePermissions())
+        }
+        testConnectionAndFlush()
     }
 
     private val logListener: () -> Unit = {
@@ -58,25 +85,22 @@ class MainActivity : AppCompatActivity() {
         tvSimInfo = findViewById(R.id.tvSimInfo)
         tvQueueCount = findViewById(R.id.tvQueueCount)
         btnGrantPermissions = findViewById(R.id.btnGrantPermissions)
+        btnScanQr = findViewById(R.id.btnScanQr)
         etServerUrl = findViewById(R.id.etServerUrl)
         etDeviceToken = findViewById(R.id.etDeviceToken)
         switchReceiveEnabled = findViewById(R.id.switchReceiveEnabled)
         btnSaveAndTest = findViewById(R.id.btnSaveAndTest)
         btnSyncHistory = findViewById(R.id.btnSyncHistory)
-        switchRemoteSend = findViewById(R.id.switchRemoteSend)
         btnClearLogs = findViewById(R.id.btnClearLogs)
         tvLogs = findViewById(R.id.tvLogs)
 
         etServerUrl.setText(config.serverUrl)
         etDeviceToken.setText(config.deviceToken)
         switchReceiveEnabled.isChecked = config.receiveEnabled
-        suppressRemoteSwitchListener = true
-        switchRemoteSend.isChecked = config.remoteSendEnabled || GatewayService.latestSnapshot.running
-        suppressRemoteSwitchListener = false
 
         switchReceiveEnabled.setOnCheckedChangeListener { _, isChecked ->
             config.receiveEnabled = isChecked
-            LogStore.append(this, if (isChecked) "已开启短信自动接收推送" else "已暂停短信接收推送")
+            LogStore.append(this, if (isChecked) "已开启短信主动推送" else "已暂停短信主动推送")
             refreshAllUi()
         }
 
@@ -84,25 +108,22 @@ class MainActivity : AppCompatActivity() {
             requestMissingPermissions(corePermissions())
         }
 
+        btnScanQr.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                launchQrScanner()
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+
         btnSaveAndTest.setOnClickListener {
             if (!saveUrlAndToken()) return@setOnClickListener
             if (missingPermissions(corePermissions()).isNotEmpty()) {
                 requestMissingPermissions(corePermissions())
             }
-            btnSaveAndTest.isEnabled = false
-            btnSaveAndTest.text = "正在测试连接..."
-            ioExecutor.execute {
-                val (ok, msg) = HttpPusher.ping(this)
-                if (ok) {
-                    HttpPusher.flushOfflineQueue(this)
-                }
-                runOnUiThread {
-                    btnSaveAndTest.isEnabled = true
-                    btnSaveAndTest.text = "保存配置并测试连接"
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    refreshAllUi()
-                }
-            }
+            testConnectionAndFlush()
         }
 
         btnSyncHistory.setOnClickListener {
@@ -124,30 +145,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        switchRemoteSend.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressRemoteSwitchListener) return@setOnCheckedChangeListener
-            if (isChecked) {
-                if (!saveUrlAndToken()) {
-                    suppressRemoteSwitchListener = true
-                    switchRemoteSend.isChecked = false
-                    suppressRemoteSwitchListener = false
-                    return@setOnCheckedChangeListener
-                }
-                config.remoteSendEnabled = true
-                config.autoStart = true
-                val need = remoteSendPermissions()
-                if (missingPermissions(need).isNotEmpty()) {
-                    requestMissingPermissions(need)
-                }
-                GatewayService.start(this)
-            } else {
-                config.remoteSendEnabled = false
-                config.autoStart = false
-                GatewayService.stop(this)
-            }
-            refreshAllUi()
-        }
-
         btnClearLogs.setOnClickListener {
             LogStore.clear(this)
         }
@@ -155,13 +152,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        GatewayService.addStatusListener(statusListener)
         LogStore.addListener(logListener)
         refreshAllUi()
     }
 
     override fun onStop() {
-        GatewayService.removeStatusListener(statusListener)
         LogStore.removeListener(logListener)
         super.onStop()
     }
@@ -169,6 +164,33 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ioExecutor.shutdown()
         super.onDestroy()
+    }
+
+    private fun launchQrScanner() {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("请对准 Web 控制台设备配对二维码")
+            setBeepEnabled(false)
+            setOrientationLocked(false)
+        }
+        qrScanLauncher.launch(options)
+    }
+
+    private fun testConnectionAndFlush() {
+        btnSaveAndTest.isEnabled = false
+        btnSaveAndTest.text = "正在测试连接..."
+        ioExecutor.execute {
+            val (ok, msg) = HttpPusher.ping(this)
+            if (ok) {
+                HttpPusher.flushOfflineQueue(this)
+            }
+            runOnUiThread {
+                btnSaveAndTest.isEnabled = true
+                btnSaveAndTest.text = "保存配置并测试连接"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                refreshAllUi()
+            }
+        }
     }
 
     private fun saveUrlAndToken(): Boolean {
@@ -185,10 +207,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshAllUi() {
-        val snap = GatewayService.latestSnapshot
-        val queueCount = OfflineQueueDb.getInstance(this).count()
-        val sims = if (snap.sims.isNotEmpty()) snap.sims else SimHelper.getActiveSims(this)
-        renderSnapshot(snap.copy(pendingCount = queueCount, sims = sims))
+        renderStatus()
         renderLogs()
 
         val missing = missingPermissions(corePermissions())
@@ -201,22 +220,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderSnapshot(snap: GatewaySnapshot) {
-        tvConnectionStatus.text = when {
-            snap.running -> "运行模式：常驻长连接（${snap.stateText}）"
-            config.receiveEnabled -> "运行模式：纯收信极省电模式（无常驻后台）"
-            else -> "运行模式：已暂停接收"
+    private fun renderStatus() {
+        tvConnectionStatus.text = if (config.receiveEnabled) {
+            "工作模式：收到短信即主动推送（无心跳 / 无常驻后台）"
+        } else {
+            "工作模式：已暂停接收"
         }
-        val simText = if (snap.sims.isEmpty()) {
+        val sims = SimHelper.getActiveSims(this)
+        val queueCount = OfflineQueueDb.getInstance(this).count()
+        val simText = if (sims.isEmpty()) {
             "无（请确认已授予电话状态权限并插入 SIM 卡）"
         } else {
-            snap.sims.joinToString(" | ") { s ->
+            sims.joinToString(" | ") { s ->
                 val name = s.carrier.ifBlank { "未知运营商" }
                 "SIM${s.slot}: $name (subId=${s.subId})"
             }
         }
         tvSimInfo.text = "双卡识别：$simText"
-        tvQueueCount.text = "待补推短信队列：${snap.pendingCount} 条"
+        tvQueueCount.text = "待补推短信队列：$queueCount 条"
     }
 
     private fun renderLogs() {
@@ -229,19 +250,6 @@ class MainActivity : AppCompatActivity() {
         Manifest.permission.READ_SMS,
         Manifest.permission.READ_PHONE_STATE,
     )
-
-    private fun remoteSendPermissions(): List<String> {
-        val perms = mutableListOf(
-            Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_SMS,
-            Manifest.permission.SEND_SMS,
-            Manifest.permission.READ_PHONE_STATE,
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        return perms
-    }
 
     private fun missingPermissions(perms: List<String>): List<String> {
         return perms.filter {

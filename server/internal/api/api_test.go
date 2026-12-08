@@ -13,7 +13,7 @@ import (
 
 	"github.com/lgpay/sms-hub/server/internal/config"
 	"github.com/lgpay/sms-hub/server/internal/events"
-	"github.com/lgpay/sms-hub/server/internal/hub"
+	"github.com/lgpay/sms-hub/server/internal/ingest"
 	"github.com/lgpay/sms-hub/server/internal/model"
 	"github.com/lgpay/sms-hub/server/internal/store"
 )
@@ -42,12 +42,12 @@ func setupAPITest(t *testing.T) (*Server, *httptest.Server) {
 	}
 
 	ev := events.NewBroker()
-	h := hub.New(st, nil, ev)
+	ing := ingest.New(st, nil, ev)
 	webFS := fstest.MapFS{
 		"index.html": {Data: []byte("<html>ok</html>")},
 	}
-	cfg := config.Config{Port: "8787", AdminUser: "admin", CookieSecure: "auto", SendTimeoutS: 1}
-	srv := NewServer(cfg, st, h, ev, stubDispatcher{}, webFS)
+	cfg := config.Config{Port: "8787", AdminUser: "admin", CookieSecure: "auto"}
+	srv := NewServer(cfg, st, ing, ev, stubDispatcher{}, webFS)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return srv, ts
@@ -251,12 +251,10 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 		return r
 	}
 
-	pingResp := doDevice("/api/device/ping", model.HelloPayload{
+	pingResp := doDevice("/api/device/ping", model.DeviceInfoPayload{
 		Model:          "Xiaomi MI 9",
 		AndroidVersion: "16",
-		AppVersion:     "0.2.0",
-		BatteryLevel:   82,
-		IsCharging:     false,
+		AppVersion:     "0.3.0",
 		Sims:           []model.SimInfo{{Slot: 1, SubID: 1, Carrier: "中国电信"}},
 	})
 	_ = pingResp.Body.Close()

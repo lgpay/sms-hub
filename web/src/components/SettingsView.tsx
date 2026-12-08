@@ -200,14 +200,8 @@ curl -H "Authorization: Bearer <API_KEY>" "${origin}/api/v1/devices"
 # 2. 查询最新短信
 curl -H "Authorization: Bearer <API_KEY>" "${origin}/api/v1/messages?limit=20"
 
-# 3. 远程选卡发短信
-curl -X POST "${origin}/api/v1/messages/send" \\
-  -H "Authorization: Bearer <API_KEY>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"device_id":"<DEVICE_ID>","slot":1,"to":"10086","text":"CXLL"}'
-
-# 4. 触发历史短信同步
-curl -X POST -H "Authorization: Bearer <API_KEY>" "${origin}/api/v1/devices/<DEVICE_ID>/sync"`}</div>
+# 3. 查看已配置转发通道
+curl -H "Authorization: Bearer <API_KEY>" "${origin}/api/v1/channels"`}</div>
       </div>
 
       {createdKeyModal && (

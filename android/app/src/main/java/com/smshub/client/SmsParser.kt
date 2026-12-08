@@ -1,38 +1,12 @@
 package com.smshub.client
 
+import org.json.JSONObject
 import java.net.URI
+import java.net.URLDecoder
 import java.security.MessageDigest
 
 object SmsParser {
-    private val RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 10_000L, 30_000L)
-
-    fun buildWsUrl(rawInput: String): String? {
-        val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return null
-
-        val withScheme = when {
-            trimmed.startsWith("https://", ignoreCase = true) -> "wss://" + trimmed.substring(8)
-            trimmed.startsWith("http://", ignoreCase = true) -> "ws://" + trimmed.substring(7)
-            trimmed.startsWith("wss://", ignoreCase = true) || trimmed.startsWith("ws://", ignoreCase = true) -> trimmed
-            else -> "wss://$trimmed"
-        }
-
-        val cleaned = withScheme.trimEnd('/')
-        val finalStr = if (cleaned.endsWith("/ws/device", ignoreCase = true)) {
-            cleaned
-        } else {
-            "$cleaned/ws/device"
-        }
-
-        return try {
-            val uri = URI(finalStr)
-            if (uri.host.isNullOrBlank()) null else uri.toString()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun buildHttpApiUrl(rawInput: String, apiPath: String): String? {
+    fun buildServerBaseUrl(rawInput: String): String? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
 
@@ -49,6 +23,16 @@ object SmsParser {
         } else {
             cleaned
         }
+        return try {
+            val uri = URI(base)
+            if (uri.host.isNullOrBlank()) null else uri.toString().trimEnd('/')
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun buildHttpApiUrl(rawInput: String, apiPath: String): String? {
+        val base = buildServerBaseUrl(rawInput) ?: return null
         val path = if (apiPath.startsWith("/")) apiPath else "/$apiPath"
         return try {
             val uri = URI("$base$path")
@@ -58,9 +42,45 @@ object SmsParser {
         }
     }
 
-    fun computeReconnectDelayMs(attempt: Int): Long {
-        val idx = attempt.coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)
-        return RECONNECT_DELAYS_MS[idx]
+    /**
+     * Parses Web console pairing QR content.
+     * Supports JSON `{"server":"https://...","token":"dev_..."}`
+     * and URI `smshub://pair?server=...&token=...`.
+     */
+    fun parsePairingQr(rawContent: String): Pair<String, String>? {
+        val trimmed = rawContent.trim()
+        if (trimmed.isEmpty()) return null
+
+        return try {
+            var rawServer = ""
+            var rawToken = ""
+            if (trimmed.startsWith("{")) {
+                val obj = JSONObject(trimmed)
+                rawServer = obj.optString("server", obj.optString("url", "")).trim()
+                rawToken = obj.optString("token", obj.optString("device_token", "")).trim()
+            } else if (trimmed.startsWith("smshub://", ignoreCase = true)) {
+                val uri = URI(trimmed)
+                val query = uri.rawQuery ?: return null
+                for (part in query.split("&")) {
+                    val idx = part.indexOf('=')
+                    if (idx <= 0) continue
+                    val key = URLDecoder.decode(part.substring(0, idx), "UTF-8").lowercase()
+                    val value = URLDecoder.decode(part.substring(idx + 1), "UTF-8").trim()
+                    when (key) {
+                        "server", "url" -> rawServer = value
+                        "token", "device_token" -> rawToken = value
+                    }
+                }
+            } else {
+                return null
+            }
+
+            val normalizedServer = buildServerBaseUrl(rawServer) ?: return null
+            if (rawToken.isBlank()) return null
+            normalizedServer to rawToken
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun sha256Hex(input: String): String {

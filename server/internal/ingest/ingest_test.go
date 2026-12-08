@@ -1,0 +1,95 @@
+package ingest
+
+import (
+	"context"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/lgpay/sms-hub/server/internal/auth"
+	"github.com/lgpay/sms-hub/server/internal/events"
+	"github.com/lgpay/sms-hub/server/internal/model"
+	"github.com/lgpay/sms-hub/server/internal/store"
+)
+
+type spyForwarder struct {
+	mu   sync.Mutex
+	msgs []model.Message
+}
+
+func (s *spyForwarder) DispatchMessage(_ context.Context, _ model.Device, msg model.Message) {
+	s.mu.Lock()
+	s.msgs = append(s.msgs, msg)
+	s.mu.Unlock()
+}
+
+func (s *spyForwarder) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.msgs)
+}
+
+func TestIngestIdempotencyAndSync(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ingest.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	ctx := context.Background()
+	dev, err := st.CreateDevice(ctx, "MI 9", auth.HashToken("dev_tok"))
+	if err != nil {
+		t.Fatalf("CreateDevice: %v", err)
+	}
+	_, err = st.UpdateDeviceMetadata(ctx, dev.ID, model.DeviceInfoPayload{
+		Model:          "Xiaomi MI 9",
+		AndroidVersion: "16",
+		AppVersion:     "0.3.0",
+		Sims: []model.SimInfo{
+			{Slot: 1, SubID: 1, Carrier: "中国电信"},
+			{Slot: 2, SubID: 2, Carrier: "CMHK"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateDeviceMetadata: %v", err)
+	}
+
+	fwd := &spyForwarder{}
+	svc := New(st, fwd, events.NewBroker())
+
+	p := model.SMSReceivedPayload{
+		ClientMsgID: "dup-id-1",
+		Slot:        1,
+		Address:     "10001",
+		Body:        "您的验证码是 123456",
+		ReceivedAt:  1796605600000,
+	}
+	msg1, ins1, err := svc.IngestInboundSMS(ctx, dev.ID, p)
+	if err != nil || !ins1 || msg1.Carrier != "中国电信" {
+		t.Fatalf("first IngestInboundSMS failed: msg=%+v ins=%v err=%v", msg1, ins1, err)
+	}
+	_, ins2, err := svc.IngestInboundSMS(ctx, dev.ID, p)
+	if err != nil || ins2 {
+		t.Fatalf("duplicate IngestInboundSMS should not insert: ins=%v err=%v", ins2, err)
+	}
+	if fwd.count() != 1 {
+		t.Fatalf("expected forwarder called once, got %d", fwd.count())
+	}
+
+	synced, err := svc.IngestSyncedMessages(ctx, dev.ID, []model.SyncSMSItem{
+		{
+			ClientMsgID: "hist-1",
+			Direction:   "in",
+			Slot:        2,
+			Address:     "CMHK",
+			Body:        "Welcome",
+			ReceivedAt:  1796605000000,
+		},
+	})
+	if err != nil || synced != 1 {
+		t.Fatalf("IngestSyncedMessages expected 1, got %d err=%v", synced, err)
+	}
+	if fwd.count() != 1 {
+		t.Fatalf("sync must not trigger live forwarder, got count=%d", fwd.count())
+	}
+}

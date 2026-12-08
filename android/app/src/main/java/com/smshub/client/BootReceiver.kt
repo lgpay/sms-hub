@@ -12,10 +12,8 @@ class BootReceiver : BroadcastReceiver() {
         }
         val appCtx = context.applicationContext
         val cfg = AppConfig(appCtx)
-        if (cfg.remoteSendEnabled && cfg.autoStart && cfg.serverUrl.isNotBlank() && cfg.deviceToken.isNotBlank()) {
-            LogStore.append(appCtx, "系统启动触发远程发短信长连接服务 ($action)")
-            GatewayService.start(appCtx)
-        } else if (cfg.receiveEnabled && OfflineQueueDb.getInstance(appCtx).count() > 0) {
+        if (cfg.receiveEnabled && OfflineQueueDb.getInstance(appCtx).count() > 0) {
+            LogStore.append(appCtx, "系统启动检测到待补推短信，调度补推任务 ($action)")
             SmsFlushJobService.schedule(appCtx)
         }
     }

@@ -35,7 +35,7 @@
                 android:id="@+id/tvConnectionStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="运行模式：纯收信极省电模式（无常驻后台）"
+                android:text="工作模式：收到短信即主动推送（无心跳 / 无常驻后台）"
                 android:textColor="#1E293B"
                 android:textSize="14sp"
                 android:layout_marginBottom="6dp" />
@@ -83,6 +83,13 @@
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="10dp" />
+
+            <Button
+                android:id="@+id/btnScanQr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="📷 扫码配置（扫描 Web 端二维码）"
+                android:layout_marginBottom="12dp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -134,14 +141,7 @@
                 android:id="@+id/btnSyncHistory"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="手动同步最近 50 条短信"
-                android:layout_marginBottom="10dp" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switchRemoteSend"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="开启远程发短信常驻服务（按需开启，较耗电）" />
+                android:text="手动同步最近 50 条短信" />
         </LinearLayout>
 
         <!-- Logs Card -->

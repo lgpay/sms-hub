@@ -19,10 +19,7 @@ export interface Device {
   model: string
   android_version: string
   app_version: string
-  battery_level: number
-  is_charging: boolean
   sims: SimInfo[]
-  online: boolean
   last_seen_at: number
   created_at: number
 }

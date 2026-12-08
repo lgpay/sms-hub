@@ -1,9 +1,6 @@
 package com.smshub.client
 
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import android.os.Build
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -154,23 +151,14 @@ object HttpPusher {
     }
 
     private fun buildMetadataJson(context: Context): JSONObject {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
         val appVer = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.2.0"
-        }.getOrDefault("0.2.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.3.0"
+        }.getOrDefault("0.3.0")
 
         return JSONObject().apply {
             put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
             put("android_version", Build.VERSION.RELEASE)
             put("app_version", appVer)
-            put("battery_level", pct)
-            put("is_charging", charging)
             put("sims", SimHelper.toJsonArray(SimHelper.getActiveSims(context)))
         }
     }

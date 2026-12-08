@@ -3,7 +3,6 @@ module github.com/lgpay/sms-hub/server
 go 1.23
 
 require (
-	github.com/gorilla/websocket v1.5.3
 	golang.org/x/crypto v0.33.0
 	modernc.org/sqlite v1.34.5
 )

@@ -319,18 +319,16 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 
 func scanDevice(scanner interface{ Scan(...any) error }) (*model.Device, error) {
 	var d model.Device
-	var enabledInt, chargingInt, onlineInt int
+	var enabledInt, batteryUnused, chargingUnused, onlineUnused int
 	var simsJSON string
 	err := scanner.Scan(
 		&d.ID, &d.Name, &d.TokenHash, &enabledInt, &d.Model, &d.AndroidVersion, &d.AppVersion,
-		&d.BatteryLevel, &chargingInt, &simsJSON, &onlineInt, &d.LastSeenAt, &d.CreatedAt,
+		&batteryUnused, &chargingUnused, &simsJSON, &onlineUnused, &d.LastSeenAt, &d.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	d.Enabled = enabledInt != 0
-	d.IsCharging = chargingInt != 0
-	d.Online = onlineInt != 0
 	d.Sims = parseSimsJSON(simsJSON)
 	return &d, nil
 }
@@ -501,60 +499,8 @@ func mergeSimAliases(existing, incoming []model.SimInfo) []model.SimInfo {
 	return merged
 }
 
-// UpdateDeviceHello persists device metadata from a WebSocket hello packet and sets online=1.
-func (s *Store) UpdateDeviceHello(ctx context.Context, id string, p model.HelloPayload) (*model.Device, error) {
-	dev, err := s.GetDevice(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	mergedSims := mergeSimAliases(dev.Sims, p.Sims)
-	simsBytes, _ := json.Marshal(mergedSims)
-	chargingInt := 0
-	if p.IsCharging {
-		chargingInt = 1
-	}
-	now := time.Now().UnixMilli()
-	_, err = s.db.ExecContext(ctx,
-		`UPDATE devices
-		 SET model = ?, android_version = ?, app_version = ?, battery_level = ?,
-		     is_charging = ?, sims_json = ?, online = 1, last_seen_at = ?
-		 WHERE id = ?`,
-		p.Model, p.AndroidVersion, p.AppVersion, p.BatteryLevel,
-		chargingInt, string(simsBytes), now, id,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return s.GetDevice(ctx, id)
-}
-
-// UpdateDeviceHeartbeat persists battery and SIM updates from heartbeat and keeps online=1.
-func (s *Store) UpdateDeviceHeartbeat(ctx context.Context, id string, p model.HeartbeatPayload) (*model.Device, error) {
-	dev, err := s.GetDevice(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	mergedSims := mergeSimAliases(dev.Sims, p.Sims)
-	simsBytes, _ := json.Marshal(mergedSims)
-	chargingInt := 0
-	if p.IsCharging {
-		chargingInt = 1
-	}
-	now := time.Now().UnixMilli()
-	_, err = s.db.ExecContext(ctx,
-		`UPDATE devices
-		 SET battery_level = ?, is_charging = ?, sims_json = ?, online = 1, last_seen_at = ?
-		 WHERE id = ?`,
-		p.BatteryLevel, chargingInt, string(simsBytes), now, id,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return s.GetDevice(ctx, id)
-}
-
-// UpdateDevicePushMetadata updates device info from an HTTP push ping without marking the device WS-online.
-func (s *Store) UpdateDevicePushMetadata(ctx context.Context, id string, p model.HelloPayload) (*model.Device, error) {
+// UpdateDeviceMetadata updates device info from an HTTP push ping.
+func (s *Store) UpdateDeviceMetadata(ctx context.Context, id string, p model.DeviceInfoPayload) (*model.Device, error) {
 	dev, err := s.GetDevice(ctx, id)
 	if err != nil {
 		return nil, err
@@ -571,29 +517,17 @@ func (s *Store) UpdateDevicePushMetadata(ctx context.Context, id string, p model
 	if strings.TrimSpace(p.AppVersion) != "" {
 		appVer = strings.TrimSpace(p.AppVersion)
 	}
-	battery := dev.BatteryLevel
-	charging := dev.IsCharging
-	if p.BatteryLevel >= 0 {
-		battery = p.BatteryLevel
-		charging = p.IsCharging
-	}
 	mergedSims := dev.Sims
 	if p.Sims != nil {
 		mergedSims = mergeSimAliases(dev.Sims, p.Sims)
 	}
 	simsBytes, _ := json.Marshal(mergedSims)
-	chargingInt := 0
-	if charging {
-		chargingInt = 1
-	}
 	now := time.Now().UnixMilli()
 	_, err = s.db.ExecContext(ctx,
 		`UPDATE devices
-		 SET model = ?, android_version = ?, app_version = ?, battery_level = ?,
-		     is_charging = ?, sims_json = ?, last_seen_at = ?
+		 SET model = ?, android_version = ?, app_version = ?, sims_json = ?, last_seen_at = ?
 		 WHERE id = ?`,
-		modelName, androidVer, appVer, battery,
-		chargingInt, string(simsBytes), now, id,
+		modelName, androidVer, appVer, string(simsBytes), now, id,
 	)
 	if err != nil {
 		return nil, err
@@ -601,24 +535,10 @@ func (s *Store) UpdateDevicePushMetadata(ctx context.Context, id string, p model
 	return s.GetDevice(ctx, id)
 }
 
-// TouchDeviceLastSeen updates last_seen_at on HTTP push activity without changing online flag.
+// TouchDeviceLastSeen updates last_seen_at on HTTP push activity.
 func (s *Store) TouchDeviceLastSeen(ctx context.Context, id string) error {
 	now := time.Now().UnixMilli()
 	_, err := s.db.ExecContext(ctx, `UPDATE devices SET last_seen_at = ? WHERE id = ?`, now, id)
-	return err
-}
-
-// SetDeviceOnline updates a device's online flag and last_seen_at timestamp.
-func (s *Store) SetDeviceOnline(ctx context.Context, id string, online bool) error {
-	onlineInt := 0
-	if online {
-		onlineInt = 1
-	}
-	now := time.Now().UnixMilli()
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE devices SET online = ?, last_seen_at = ? WHERE id = ?`,
-		onlineInt, now, id,
-	)
 	return err
 }
 
@@ -713,54 +633,6 @@ func (s *Store) InsertMessageBatchIdempotent(ctx context.Context, msgs []model.M
 		return inserted, err
 	}
 	return inserted, nil
-}
-
-// CreateOutboundMessage inserts a new pending outbound message record.
-func (s *Store) CreateOutboundMessage(ctx context.Context, msg *model.Message) error {
-	if msg.ID == "" {
-		msg.ID = auth.NewUUID()
-	}
-	now := time.Now().UnixMilli()
-	if msg.CreatedAt == 0 {
-		msg.CreatedAt = now
-	}
-	if msg.MsgTime == 0 {
-		msg.MsgTime = now
-	}
-	msg.Direction = "out"
-	if msg.Status == "" {
-		msg.Status = "pending"
-	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO messages (
-			id, device_id, client_msg_id, direction, slot, carrier, address, body, status, error_msg, msg_time, created_at
-		) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		msg.ID, msg.DeviceID, msg.Direction, msg.Slot, msg.Carrier,
-		msg.Address, msg.Body, msg.Status, msg.ErrorMsg, msg.MsgTime, msg.CreatedAt,
-	)
-	return err
-}
-
-// UpdateOutboundResult updates status, error_msg, and optional sent_at timestamp for an outbound SMS task.
-func (s *Store) UpdateOutboundResult(ctx context.Context, taskID, status, errMsg string, sentAt int64) (*model.Message, error) {
-	if sentAt > 0 {
-		_, err := s.db.ExecContext(ctx,
-			`UPDATE messages SET status = ?, error_msg = ?, msg_time = ? WHERE id = ?`,
-			status, errMsg, sentAt, taskID,
-		)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		_, err := s.db.ExecContext(ctx,
-			`UPDATE messages SET status = ?, error_msg = ? WHERE id = ?`,
-			status, errMsg, taskID,
-		)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return s.GetMessage(ctx, taskID)
 }
 
 // GetMessage returns a single message joined with device metadata.

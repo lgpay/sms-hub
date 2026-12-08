@@ -85,20 +85,18 @@ func TestStoreDevicesSimAliasAndIdempotentMessages(t *testing.T) {
 		t.Fatalf("CreateDevice: %v", err)
 	}
 
-	// Simulate hello reporting dual SIMs.
-	_, err = st.UpdateDeviceHello(ctx, dev.ID, model.HelloPayload{
+	// Simulate ping reporting dual SIMs.
+	_, err = st.UpdateDeviceMetadata(ctx, dev.ID, model.DeviceInfoPayload{
 		Model:          "MI 9",
 		AndroidVersion: "16",
-		AppVersion:     "0.1.0",
-		BatteryLevel:   88,
-		IsCharging:     true,
+		AppVersion:     "0.3.0",
 		Sims: []model.SimInfo{
 			{Slot: 1, SubID: 1, Carrier: "中国电信"},
 			{Slot: 2, SubID: 2, Carrier: "CMHK"},
 		},
 	})
 	if err != nil {
-		t.Fatalf("UpdateDeviceHello: %v", err)
+		t.Fatalf("UpdateDeviceMetadata: %v", err)
 	}
 
 	// Admin sets custom aliases.
@@ -107,17 +105,15 @@ func TestStoreDevicesSimAliasAndIdempotentMessages(t *testing.T) {
 		t.Fatalf("UpdateDeviceConfig: %v", err)
 	}
 
-	// Subsequent heartbeat preserves custom SIM aliases.
-	dev, err = st.UpdateDeviceHeartbeat(ctx, dev.ID, model.HeartbeatPayload{
-		BatteryLevel: 87,
-		IsCharging:   false,
+	// Subsequent metadata update preserves custom SIM aliases.
+	dev, err = st.UpdateDeviceMetadata(ctx, dev.ID, model.DeviceInfoPayload{
 		Sims: []model.SimInfo{
 			{Slot: 1, SubID: 1, Carrier: "中国电信"},
 			{Slot: 2, SubID: 2, Carrier: "CMHK"},
 		},
 	})
 	if err != nil {
-		t.Fatalf("UpdateDeviceHeartbeat: %v", err)
+		t.Fatalf("UpdateDeviceMetadata 2: %v", err)
 	}
 	if len(dev.Sims) != 2 || dev.Sims[0].Alias != "主号电信" || dev.Sims[1].Alias != "香港副卡" {
 		t.Fatalf("expected SIM aliases preserved, got %+v", dev.Sims)

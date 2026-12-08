@@ -1,9 +1,9 @@
 # sms-hub
 
-极简、安全、自托管的**多设备双卡短信汇总与远程收发系统**。
+极简、安全、自托管的**多设备双卡短信被动接收与转发汇总系统**。
 
-- **App 端（Android）**：装在任意多台双卡手机上（`minSdk 26 / targetSdk 35`，兼容 Android 14–16 双卡），通过主动 `wss://` 长连接接入云服务器，只负责双卡收发短信、状态上报与断网防丢队列。
-- **Web 端（云服务器，单 Docker 容器）**：Go 后端内嵌 React 单页控制台与 SQLite WAL 数据库，提供多设备筛选、时间线/会话视图、验证码一键复制、远程选卡发短信、企业微信/飞书自建应用/通用 Webhook 转发，以及对外 REST API（`/api/v1/*`）。
+- **App 端（Android）**：装在任意多台双卡手机上（`minSdk 26 / targetSdk 35`，兼容 Android 14–16 双卡），采用**收到短信即单次 HTTPS 主动推送（无心跳、无常驻后台、无状态监控）**，支持扫描 Web 端配对二维码一键配置服务器与 Token，断网时由系统 `JobScheduler` 在恢复网络后自动补推。
+- **Web 端（云服务器，单 Docker 容器）**：Go 后端内嵌 React 单页控制台与 SQLite WAL 数据库，提供多设备筛选、时间线/会话视图、验证码一键复制、设备新增/重置二维码配对、企业微信/飞书自建应用/通用 Webhook 转发，以及对外只读/配置 REST API（`/api/v1/*`）。
 
 详细需求与架构设计见 [`REQUIREMENTS.md`](REQUIREMENTS.md)。
 
@@ -30,25 +30,23 @@ docker compose -f deploy/docker-compose.yml up -d --build
 | `ADMIN_USER` | `admin` | 初始管理员用户名（仅首次库为空时生效） |
 | `ADMIN_PASSWORD` | 空（自动生成随机密码并打印日志） | 初始管理员密码 |
 
-### 2. 配置 HTTPS 与 `wss://` 反向代理
+### 2. 配置 HTTPS 反向代理
 
-Android 长连接端点为 `wss://<your-domain>/ws/device`，请将服务置于 HTTPS 反代之后：
+推荐将服务置于 HTTPS 反向代理之后：
 
-- **Nginx**：参考 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)（已显式配置 `proxy_read_timeout 300s`、`Upgrade/Connection` 头与 SSE 关闭缓冲）。
-- **Caddy**：参考 [`deploy/Caddyfile.example`](deploy/Caddyfile.example)（自动签发 HTTPS 证书并原生支持 `wss://`）。
+- **Nginx**：参考 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)（已为 `/api/admin/events` SSE 禁用缓冲）。
+- **Caddy**：参考 [`deploy/Caddyfile.example`](deploy/Caddyfile.example)（自动签发 HTTPS 证书）。
 
 ---
 
 ## Android 手机端接入步骤
 
 1. 从 GitHub Releases 或 GitHub Actions (`sms-hub-android-debug`) 下载并安装 APK（或本地用 Android Studio / Gradle 构建 `android/`）。
-2. 登录 Web 控制台 → **设备管理** → **新增设备**，复制一次性生成的 `Device Token`（形如 `dev_...`）。
-3. 打开手机端 **sms-hub App**（默认 **纯收信极省电模式**：无常驻后台与心跳，仅在收到短信时通过 HTTPS `POST /api/device/sms` 单次推送，断网时由系统 `JobScheduler` 恢复网络后自动补推）：
+2. 登录 Web 控制台 → **设备管理** → **新增设备**，系统会生成一次性 `Device Token` 并自动弹出 **设备配对二维码**（含服务器地址与 Token）。
+3. 打开手机端 **sms-hub App**（仅在收到新短信时触发单次 HTTPS `POST /api/device/sms` 推送，不运行后台常驻进程、不心跳保活）：
    - 点击 **一键授予短信与双卡权限**（接收短信、读取短信、读取电话状态）；
-   - 填写服务器地址（如 `https://sms.example.com`，内网联调支持 `http://...`）；
-   - 填入 `Device Token`；
-   - 点击 **保存配置并测试连接**，确认返回设备名称且识别出 `SIM1` / `SIM2`。
-4. 如需从网页远程选卡发短信，可在 App 内按需打开 **开启远程发短信常驻服务**（开启 `wss://` 长连接）；若仅接收转发短信则无需开启，也无需后台保活白名单。
+   - 点击 **扫码配置（扫描 Web 端二维码）**，直接扫描网页展示的二维码即可自动填入服务器地址与 `Device Token` 并测试连通性（也可手动粘贴后点击 **保存配置并测试连接**）；
+   - 如需将装机前或离线期间收到的短信补入服务器，可点击 **手动同步最近 50 条短信**。
 
 ---
 
@@ -56,10 +54,8 @@ Android 长连接端点为 `wss://<your-domain>/ws/device`，请将服务置于 
 
 在控制台 **API 与设置** 页面创建 `API Key` 后，在请求头携带 `Authorization: Bearer <API_KEY>`：
 
-- `GET /api/v1/devices`：查询所有设备状态、电量与双卡信息
-- `GET /api/v1/messages?device_id=&slot=&direction=&address=&q=&limit=50&offset=0`：查询汇总短信
-- `POST /api/v1/messages/send`：`{"device_id":"...","slot":1,"to":"10086","text":"CXLL"}`（等待回执默认 15s）
-- `POST /api/v1/devices/{id}/sync`：触发在线设备同步历史短信
+- `GET /api/v1/devices`：查询所有设备名称、最近活跃时间与双卡信息
+- `GET /api/v1/messages?device_id=&slot=&address=&q=&limit=50&offset=0`：查询汇总短信
 - `GET /api/v1/channels`：查看转发通道（密钥已脱敏）
 - `POST /api/v1/channels/{id}/test`：触发指定通道发送测试消息
 

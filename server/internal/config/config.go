@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -15,7 +14,6 @@ type Config struct {
 	AdminUser     string
 	AdminPassword string
 	CookieSecure  string // "auto", "true", "false"
-	SendTimeoutS  int
 }
 
 // Load reads server configuration from environment variables with sensible defaults.
@@ -42,13 +40,6 @@ func Load() Config {
 		cookieSecure = "auto"
 	}
 
-	sendTimeoutS := 15
-	if raw := strings.TrimSpace(os.Getenv("SEND_TIMEOUT_SECONDS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			sendTimeoutS = n
-		}
-	}
-
 	return Config{
 		Port:          port,
 		DataDir:       dataDir,
@@ -56,6 +47,5 @@ func Load() Config {
 		AdminUser:     adminUser,
 		AdminPassword: adminPassword,
 		CookieSecure:  cookieSecure,
-		SendTimeoutS:  sendTimeoutS,
 	}
 }

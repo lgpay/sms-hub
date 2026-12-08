@@ -34,7 +34,7 @@ export function LoginView({ onLogin }: Props) {
           <div>
             <div style={{ fontWeight: 700, fontSize: 18 }}>sms-hub</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              多设备双卡短信汇总与远程收发中心
+              多设备双卡短信汇总与转发中心
             </div>
           </div>
         </div>

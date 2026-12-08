@@ -78,19 +78,15 @@ class SmsReceiver : BroadcastReceiver() {
             LogStore.append(appCtx, "收到短信 [SIM$slot] $address (${body.length}字)")
         }
 
-        if (GatewayService.latestSnapshot.running) {
-            GatewayService.notifyNewSms(appCtx)
-        } else {
-            val pending = goAsync()
-            pushExecutor.execute {
-                try {
-                    val ok = HttpPusher.flushOfflineQueue(appCtx)
-                    if (!ok) {
-                        SmsFlushJobService.schedule(appCtx)
-                    }
-                } finally {
-                    pending.finish()
+        val pending = goAsync()
+        pushExecutor.execute {
+            try {
+                val ok = HttpPusher.flushOfflineQueue(appCtx)
+                if (!ok) {
+                    SmsFlushJobService.schedule(appCtx)
                 }
+            } finally {
+                pending.finish()
             }
         }
     }

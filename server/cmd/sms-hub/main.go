@@ -13,7 +13,7 @@ import (
 	"github.com/lgpay/sms-hub/server/internal/api"
 	"github.com/lgpay/sms-hub/server/internal/config"
 	"github.com/lgpay/sms-hub/server/internal/events"
-	"github.com/lgpay/sms-hub/server/internal/hub"
+	"github.com/lgpay/sms-hub/server/internal/ingest"
 	"github.com/lgpay/sms-hub/server/internal/notifier"
 	"github.com/lgpay/sms-hub/server/internal/store"
 	"github.com/lgpay/sms-hub/server/internal/webui"
@@ -29,10 +29,6 @@ func main() {
 	defer st.Close()
 
 	ctx := context.Background()
-	if err := st.MarkAllDevicesOffline(ctx); err != nil {
-		log.Fatalf("reset device online status failed: %v", err)
-	}
-
 	genPass, created, err := st.EnsureAdminUser(ctx, cfg.AdminUser, cfg.AdminPassword)
 	if err != nil {
 		log.Fatalf("init admin user failed: %v", err)
@@ -47,13 +43,13 @@ func main() {
 
 	ev := events.NewBroker()
 	disp := notifier.NewDispatcher(st, ev)
-	wsHub := hub.New(st, disp, ev)
+	ingester := ingest.New(st, disp, ev)
 	webFS, err := webui.DistFS()
 	if err != nil {
 		log.Fatalf("load embedded web assets failed: %v", err)
 	}
 
-	srv := api.NewServer(cfg, st, wsHub, ev, disp, webFS)
+	srv := api.NewServer(cfg, st, ingester, ev, disp, webFS)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Handler(),

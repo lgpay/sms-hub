@@ -9,6 +9,8 @@
     "build:embed": "tsc -b && vite build && node scripts/copy-to-server.mjs"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

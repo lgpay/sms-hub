@@ -39,7 +39,7 @@ type AdminUser struct {
 	CreatedAt    int64  `json:"created_at"`
 }
 
-// Device represents a connected or registered Android device.
+// Device represents a registered Android device.
 type Device struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`
@@ -48,10 +48,7 @@ type Device struct {
 	Model          string    `json:"model"`
 	AndroidVersion string    `json:"android_version"`
 	AppVersion     string    `json:"app_version"`
-	BatteryLevel   int       `json:"battery_level"`
-	IsCharging     bool      `json:"is_charging"`
 	Sims           []SimInfo `json:"sims"`
-	Online         bool      `json:"online"`
 	LastSeenAt     int64     `json:"last_seen_at"`
 	CreatedAt      int64     `json:"created_at"`
 }
@@ -305,32 +302,15 @@ type APIKey struct {
 	CreatedAt  int64  `json:"created_at"`
 }
 
-// WSEnvelope is the standard bidirectional JSON envelope over /ws/device.
-type WSEnvelope struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id"`
-	TS      int64           `json:"ts"`
-	Payload json.RawMessage `json:"payload"`
-}
-
-// HelloPayload is sent by the Android client immediately after WS connection opens.
-type HelloPayload struct {
+// DeviceInfoPayload is sent by the Android client when pairing or testing connection.
+type DeviceInfoPayload struct {
 	Model          string    `json:"model"`
 	AndroidVersion string    `json:"android_version"`
 	AppVersion     string    `json:"app_version"`
-	BatteryLevel   int       `json:"battery_level"`
-	IsCharging     bool      `json:"is_charging"`
 	Sims           []SimInfo `json:"sims"`
 }
 
-// HeartbeatPayload is sent periodically by the Android client.
-type HeartbeatPayload struct {
-	BatteryLevel int       `json:"battery_level"`
-	IsCharging   bool      `json:"is_charging"`
-	Sims         []SimInfo `json:"sims"`
-}
-
-// SMSReceivedPayload is sent by the Android client for real-time or buffered inbound SMS.
+// SMSReceivedPayload is pushed by the Android client when an SMS is received.
 type SMSReceivedPayload struct {
 	ClientMsgID string `json:"client_msg_id"`
 	Slot        int    `json:"slot"`
@@ -341,15 +321,7 @@ type SMSReceivedPayload struct {
 	ReceivedAt  int64  `json:"received_at"`
 }
 
-// SendSMSResultPayload is sent by the Android client after attempting outbound SMS.
-type SendSMSResultPayload struct {
-	TaskID string `json:"task_id"`
-	Status string `json:"status"` // "sent" or "failed"
-	Error  string `json:"error"`
-	SentAt int64  `json:"sent_at"`
-}
-
-// SyncSMSItem represents one historical SMS record reported by sync_sms_result.
+// SyncSMSItem represents one historical SMS record uploaded via /api/device/sync.
 type SyncSMSItem struct {
 	ClientMsgID string `json:"client_msg_id"`
 	Direction   string `json:"direction"`
@@ -362,22 +334,8 @@ type SyncSMSItem struct {
 	MsgTime     int64  `json:"msg_time"`
 }
 
-// SyncSMSResultPayload is sent by the Android client in response to sync_sms.
+// SyncSMSResultPayload is sent by the Android client when syncing historical messages.
 type SyncSMSResultPayload struct {
 	SyncID   string        `json:"sync_id"`
 	Messages []SyncSMSItem `json:"messages"`
-}
-
-// SendSMSCommand is pushed from server to Android client.
-type SendSMSCommand struct {
-	TaskID string `json:"task_id"`
-	Slot   int    `json:"slot"`
-	To     string `json:"to"`
-	Text   string `json:"text"`
-}
-
-// SyncSMSCommand is pushed from server to Android client.
-type SyncSMSCommand struct {
-	Limit int    `json:"limit"`
-	Box   string `json:"box"`
 }

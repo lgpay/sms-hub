@@ -70,14 +70,6 @@ export const api = {
     request<{ ok: boolean }>(`/api/admin/devices/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  syncDevice: (id: string, limit = 100, box = 'all') =>
-    request<{ ok: boolean; request_id: string }>(
-      `/api/admin/devices/${encodeURIComponent(id)}/sync`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ limit, box }),
-      }
-    ),
 
   listMessages: (params: {
     device_id?: string
@@ -100,11 +92,6 @@ export const api = {
       `/api/admin/messages?${sp.toString()}`
     )
   },
-  sendMessage: (payload: { device_id: string; slot: number; to: string; text: string }) =>
-    request<{ message: Message }>('/api/admin/messages/send', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
 
   listChannels: () => request<{ items: Channel[] }>('/api/admin/channels'),
   createChannel: (payload: {
