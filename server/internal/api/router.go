@@ -215,18 +215,95 @@ func (s *Server) handleDevicePing(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func parseAnyInt64(v any) int64 {
+	switch val := v.(type) {
+	case json.Number:
+		if i, err := val.Int64(); err == nil {
+			return i
+		}
+		if f, err := val.Float64(); err == nil {
+			return int64(f)
+		}
+	case float64:
+		return int64(val)
+	case int64:
+		return val
+	case int:
+		return int64(val)
+	case string:
+		if i, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64); err == nil {
+			return i
+		}
+	}
+	return 0
+}
+
+func parseDeviceSMSRequest(r *http.Request) (model.SMSReceivedPayload, error) {
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+
+	var getVal func(string) any
+	if strings.HasPrefix(ct, "application/x-www-form-urlencoded") {
+		if err := r.ParseForm(); err != nil {
+			return model.SMSReceivedPayload{}, err
+		}
+		getVal = func(k string) any { return r.FormValue(k) }
+	} else if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			return model.SMSReceivedPayload{}, err
+		}
+		getVal = func(k string) any { return r.FormValue(k) }
+	} else {
+		var raw map[string]any
+		dec := json.NewDecoder(r.Body)
+		dec.UseNumber()
+		if err := dec.Decode(&raw); err != nil {
+			return model.SMSReceivedPayload{}, err
+		}
+		getVal = func(k string) any { return raw[k] }
+	}
+
+	firstStr := func(keys ...string) string {
+		for _, k := range keys {
+			if s, ok := getVal(k).(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+		return ""
+	}
+
+	return model.SMSReceivedPayload{
+		ClientMsgID: firstStr("client_msg_id"),
+		Slot:        int(parseAnyInt64(getVal("slot"))),
+		SubID:       int(parseAnyInt64(getVal("sub_id"))),
+		Carrier:     firstStr("carrier"),
+		Address:     firstStr("address", "from", "sender"),
+		Body:        firstStr("body", "content", "text", "message"),
+		ReceivedAt:  parseAnyInt64(getVal("received_at")),
+	}, nil
+}
+
 func (s *Server) handleDevicePushSMS(w http.ResponseWriter, r *http.Request) {
 	dev := r.Context().Value(ctxDeviceKey).(*model.Device)
-	var p model.SMSReceivedPayload
-	if err := decodeJSON(r, &p); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json payload")
+	p, err := parseDeviceSMSRequest(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
 	if strings.TrimSpace(p.Address) == "" && strings.TrimSpace(p.Body) == "" {
 		writeError(w, http.StatusBadRequest, "address or body is required")
 		return
 	}
-	_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
+	ua := strings.ToLower(r.UserAgent())
+	if dev.Model == "" && strings.Contains(ua, "shortcut") {
+		if updated, err := s.store.UpdateDeviceMetadata(r.Context(), dev.ID, model.DeviceInfoPayload{
+			Model: "iPhone (快捷指令)",
+		}); err == nil && s.events != nil {
+			s.events.Publish("device.updated", map[string]any{"device_id": updated.ID})
+		}
+	} else {
+		_ = s.store.TouchDeviceLastSeen(r.Context(), dev.ID)
+	}
 	msg, inserted, err := s.ingest.IngestInboundSMS(r.Context(), dev.ID, p)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

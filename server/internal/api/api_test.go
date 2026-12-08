@@ -312,4 +312,63 @@ func TestAuthIsolationRateLimitAndCRUD(t *testing.T) {
 	if syncResp.StatusCode != http.StatusOK || !syncRes.OK || syncRes.Inserted != 1 {
 		t.Fatalf("device sync unexpected: code=%d res=%+v", syncResp.StatusCode, syncRes)
 	}
+
+	// 6. iOS Shortcuts compatible push (alias keys, string slot, no client_msg_id, auto-detect model).
+	iosDevResp := doAdmin(http.MethodPost, "/api/admin/devices", map[string]any{"name": "iPhone"})
+	var iosDevBody struct {
+		Device model.Device `json:"device"`
+		Token  string       `json:"token"`
+	}
+	_ = json.NewDecoder(iosDevResp.Body).Decode(&iosDevBody)
+	_ = iosDevResp.Body.Close()
+	if iosDevResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create iPhone device failed: %d", iosDevResp.StatusCode)
+	}
+
+	postIos := func() (int, bool) {
+		req, _ := http.NewRequest(
+			http.MethodPost,
+			ts.URL+"/api/device/sms",
+			strings.NewReader(`{"from":"10086","content":"【测试】验证码 123456","slot":"1"}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+iosDevBody.Token)
+		req.Header.Set("User-Agent", "BackgroundShortcutRunner/1.0 CFNetwork/1490 Darwin/23.2.0")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("iOS push failed: %v", err)
+		}
+		defer resp.Body.Close()
+		var res struct {
+			OK        bool `json:"ok"`
+			Duplicate bool `json:"duplicate"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&res)
+		return resp.StatusCode, res.Duplicate
+	}
+	code1, dup1 := postIos()
+	if code1 != http.StatusOK || dup1 {
+		t.Fatalf("first iOS push unexpected: code=%d dup=%v", code1, dup1)
+	}
+	code2, dup2 := postIos()
+	if code2 != http.StatusOK || !dup2 {
+		t.Fatalf("second iOS push should be deduplicated: code=%d dup=%v", code2, dup2)
+	}
+
+	iosListResp := doAdmin(http.MethodGet, "/api/admin/devices", nil)
+	var iosList struct {
+		Items []model.Device `json:"items"`
+	}
+	_ = json.NewDecoder(iosListResp.Body).Decode(&iosList)
+	_ = iosListResp.Body.Close()
+	var foundIphone bool
+	for _, d := range iosList.Items {
+		if d.ID == iosDevBody.Device.ID && d.Model == "iPhone (快捷指令)" {
+			foundIphone = true
+			break
+		}
+	}
+	if !foundIphone {
+		t.Fatalf("expected iPhone device model auto-detected, got %+v", iosList.Items)
+	}
 }

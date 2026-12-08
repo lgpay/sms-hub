@@ -13,9 +13,12 @@ export function DevicesView({ devices, onChanged }: Props) {
   const [newName, setNewName] = useState('')
   const [creating, setCreating] = useState(false)
   const [tokenModal, setTokenModal] = useState<{ name: string; token: string } | null>(null)
+  const [modalTab, setModalTab] = useState<'android' | 'ios'>('android')
   const [qrServerUrl, setQrServerUrl] = useState(() => window.location.origin)
   const [qrDataUrl, setQrDataUrl] = useState('')
-  const [copiedToken, setCopiedToken] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<'' | 'token' | 'url' | 'auth'>('')
+  const [testingIos, setTestingIos] = useState(false)
+  const [iosTestResult, setIosTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
 
   const [editing, setEditing] = useState<Device | null>(null)
   const [editName, setEditName] = useState('')
@@ -40,6 +43,25 @@ export function DevicesView({ devices, onChanged }: Props) {
       .catch(() => setQrDataUrl(''))
   }, [tokenModal, qrServerUrl])
 
+  const openTokenModal = (name: string, token: string) => {
+    setQrServerUrl(window.location.origin)
+    setTokenModal({ name, token })
+    setModalTab('android')
+    setCopiedKey('')
+    setTestingIos(false)
+    setIosTestResult(null)
+  }
+
+  const handleCopy = async (key: 'token' | 'url' | 'auth', value: string) => {
+    const ok = await copyToClipboard(value)
+    if (ok) {
+      setCopiedKey(key)
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? '' : prev))
+      }, 2000)
+    }
+  }
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
@@ -48,9 +70,7 @@ export function DevicesView({ devices, onChanged }: Props) {
     try {
       const res = await api.createDevice(newName.trim())
       setNewName('')
-      setQrServerUrl(window.location.origin)
-      setTokenModal({ name: res.device.name, token: res.token })
-      setCopiedToken(false)
+      openTokenModal(res.device.name, res.token)
       onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : '创建失败')
@@ -90,9 +110,7 @@ export function DevicesView({ devices, onChanged }: Props) {
     setError('')
     try {
       const res = await api.resetDeviceToken(d.id)
-      setQrServerUrl(window.location.origin)
-      setTokenModal({ name: d.name, token: res.token })
-      setCopiedToken(false)
+      openTokenModal(d.name, res.token)
       onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : '重置失败')
@@ -181,7 +199,7 @@ export function DevicesView({ devices, onChanged }: Props) {
                             </span>
                           ))
                         ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>扫码配对后自动上报</span>
+                          <span style={{ color: 'var(--text-muted)' }}>首次推送或扫码后更新</span>
                         )}
                       </div>
                     </td>
@@ -217,66 +235,194 @@ export function DevicesView({ devices, onChanged }: Props) {
         )}
       </div>
 
-      {/* One-time Token & QR Modal */}
-      {tokenModal && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h3 style={{ marginTop: 0 }}>扫码配对（Token 仅展示一次）</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 10 }}>
-              打开手机端 sms-hub App 点击「<strong>扫码配置</strong>」，扫描下方二维码即可自动填入服务器地址与 Token。
-            </p>
-            <div style={{ marginBottom: 10, fontWeight: 600 }}>设备：{tokenModal.name}</div>
+      {/* One-time Token, Android QR & iOS Shortcuts Modal */}
+      {tokenModal &&
+        (() => {
+          const normalizedBase = (qrServerUrl.trim() || window.location.origin).replace(/\/+$/, '')
+          const iosPushUrl = `${normalizedBase}/api/device/sms`
+          const iosAuthHeader = `Bearer ${tokenModal.token}`
 
-            {qrDataUrl && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'center',
-                  padding: '12px 0',
-                  background: '#f8fafc',
-                  borderRadius: 8,
-                  border: '1px solid var(--border)',
-                  marginBottom: 12,
-                }}
-              >
-                <img src={qrDataUrl} alt="设备配对二维码" style={{ width: 220, height: 220 }} />
+          const handleIosTestPush = async () => {
+            setTestingIos(true)
+            setIosTestResult(null)
+            try {
+              const resp = await fetch('/api/device/sms', {
+                method: 'POST',
+                headers: {
+                  Authorization: iosAuthHeader,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  address: 'iOS-Test',
+                  body: '【sms-hub】iOS 快捷指令连通测试成功，验证码 884210',
+                  slot: 1,
+                }),
+              })
+              const data = await resp.json().catch(() => ({}))
+              if (!resp.ok) {
+                throw new Error(data.error || `HTTP ${resp.status}`)
+              }
+              setIosTestResult({
+                ok: true,
+                msg: data.duplicate
+                  ? '测试推送已接收（30 秒内重复内容已自动去重）'
+                  : '测试推送成功！已写入短信汇总并触发转发规则。',
+              })
+              onChanged()
+            } catch (err) {
+              setIosTestResult({
+                ok: false,
+                msg: err instanceof Error ? err.message : '测试推送失败',
+              })
+            } finally {
+              setTestingIos(false)
+            }
+          }
+
+          return (
+            <div className="modal-backdrop">
+              <div className="modal" style={{ maxWidth: 560 }}>
+                <h3 style={{ marginTop: 0, marginBottom: 8 }}>设备配对配置（Token 仅展示一次）</h3>
+                <div style={{ marginBottom: 12, fontWeight: 600 }}>设备：{tokenModal.name}</div>
+
+                <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${modalTab === 'android' ? 'btn-primary' : ''}`}
+                    onClick={() => setModalTab('android')}
+                  >
+                    Android 扫码配对
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${modalTab === 'ios' ? 'btn-primary' : ''}`}
+                    onClick={() => setModalTab('ios')}
+                  >
+                    iOS 快捷指令
+                  </button>
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label">服务器地址（可按需修改）</label>
+                  <input
+                    className="input"
+                    value={qrServerUrl}
+                    onChange={(e) => setQrServerUrl(e.target.value)}
+                  />
+                </div>
+
+                {modalTab === 'android' ? (
+                  <div>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 10 }}>
+                      打开手机端 sms-hub App 点击「<strong>扫码配置</strong>」，扫描下方二维码即可自动填入服务器地址与 Token。
+                    </p>
+                    {qrDataUrl && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'center',
+                          padding: '12px 0',
+                          background: '#f8fafc',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          marginBottom: 12,
+                        }}
+                      >
+                        <img src={qrDataUrl} alt="设备配对二维码" style={{ width: 220, height: 220 }} />
+                      </div>
+                    )}
+
+                    <div className="form-label" style={{ marginBottom: 4 }}>
+                      Device Token
+                    </div>
+                    <div className="code-box" style={{ marginBottom: 14 }}>
+                      {tokenModal.token}
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => handleCopy('token', tokenModal.token)}
+                      >
+                        {copiedKey === 'token' ? '✓ 已复制 Token' : '一键复制 Token'}
+                      </button>
+                      <button type="button" className="btn" onClick={() => setTokenModal(null)}>
+                        我已配置，关闭
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <div
+                      style={{
+                        background: '#f8fafc',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: 12,
+                        fontSize: 13,
+                        marginBottom: 12,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>iPhone 配置步骤（需 iOS 17+ 免确认立即运行）：</div>
+                      <div>1. 打开自带「快捷指令」→ 底部「自动化」→「+」→「信息」</div>
+                      <div>2. 「信息包含」填入关键词（如 <code>验证码</code> / <code>【</code>，可建多条），选「立即运行」</div>
+                      <div>3. 添加动作「获取 URL 内容」，方法选 <strong>POST</strong>，按下方参数填写请求头与 JSON 请求体（多条规则命中同一短信时服务端 30 秒内自动去重）</div>
+                    </div>
+
+                    <div className="form-field">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <span className="form-label" style={{ marginBottom: 0 }}>推送 URL（POST）</span>
+                        <button type="button" className="btn btn-sm" onClick={() => handleCopy('url', iosPushUrl)}>
+                          {copiedKey === 'url' ? '✓ 已复制 URL' : '复制 URL'}
+                        </button>
+                      </div>
+                      <div className="code-box">{iosPushUrl}</div>
+                    </div>
+
+                    <div className="form-field">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <span className="form-label" style={{ marginBottom: 0 }}>请求头 Authorization</span>
+                        <button type="button" className="btn btn-sm" onClick={() => handleCopy('auth', iosAuthHeader)}>
+                          {copiedKey === 'auth' ? '✓ 已复制' : '复制 Authorization'}
+                        </button>
+                      </div>
+                      <div className="code-box">{iosAuthHeader}</div>
+                    </div>
+
+                    <div className="form-field">
+                      <div className="form-label">请求体（JSON）字段映射</div>
+                      <div className="code-box" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+                        {`address (文本) → 选快捷指令变量「信息发件人」\nbody    (文本) → 选快捷指令变量「信息内容」\nslot    (数字，可选) → 填 1`}
+                      </div>
+                    </div>
+
+                    {iosTestResult && (
+                      <div className={`alert ${iosTestResult.ok ? 'alert-success' : 'alert-error'}`} style={{ marginBottom: 12 }}>
+                        {iosTestResult.msg}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={testingIos}
+                        onClick={handleIosTestPush}
+                      >
+                        {testingIos ? '发送中...' : '发送模拟测试推送'}
+                      </button>
+                      <button type="button" className="btn" onClick={() => setTokenModal(null)}>
+                        我已配置，关闭
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-
-            <div className="form-field">
-              <label className="form-label">二维码中的服务器地址（可按需修改）</label>
-              <input
-                className="input"
-                value={qrServerUrl}
-                onChange={(e) => setQrServerUrl(e.target.value)}
-              />
             </div>
-
-            <div className="form-label" style={{ marginBottom: 4 }}>
-              Device Token
-            </div>
-            <div className="code-box" style={{ marginBottom: 14 }}>
-              {tokenModal.token}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={async () => {
-                  const ok = await copyToClipboard(tokenModal.token)
-                  if (ok) setCopiedToken(true)
-                }}
-              >
-                {copiedToken ? '✓ 已复制 Token' : '一键复制 Token'}
-              </button>
-              <button type="button" className="btn" onClick={() => setTokenModal(null)}>
-                我已配置，关闭
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          )
+        })()}
 
       {/* Edit Device Modal */}
       {editing && (

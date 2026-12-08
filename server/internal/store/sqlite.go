@@ -562,6 +562,45 @@ func (s *Store) InsertMessageIdempotent(ctx context.Context, msg *model.Message)
 		String: strings.TrimSpace(msg.ClientMsgID),
 		Valid:  strings.TrimSpace(msg.ClientMsgID) != "",
 	}
+	if !clientID.Valid {
+		// Deduplicate clients without client_msg_id (e.g. iOS Shortcuts hitting multiple keyword rules)
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		var existingID string
+		cutoff := now - 30_000
+		err = tx.QueryRowContext(ctx,
+			`SELECT id FROM messages
+			 WHERE device_id = ? AND direction = ? AND address = ? AND body = ? AND created_at >= ?
+			 ORDER BY created_at DESC LIMIT 1`,
+			msg.DeviceID, msg.Direction, msg.Address, msg.Body, cutoff,
+		).Scan(&existingID)
+		if err == nil {
+			msg.ID = existingID
+			return false, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO messages (
+				id, device_id, client_msg_id, direction, slot, carrier, address, body, status, error_msg, msg_time, created_at
+			) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			msg.ID, msg.DeviceID, msg.Direction, msg.Slot, msg.Carrier,
+			msg.Address, msg.Body, msg.Status, msg.ErrorMsg, msg.MsgTime, msg.CreatedAt,
+		)
+		if err != nil {
+			return false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO messages (
 			id, device_id, client_msg_id, direction, slot, carrier, address, body, status, error_msg, msg_time, created_at

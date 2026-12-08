@@ -92,4 +92,32 @@ func TestIngestIdempotencyAndSync(t *testing.T) {
 	if fwd.count() != 1 {
 		t.Fatalf("sync must not trigger live forwarder, got count=%d", fwd.count())
 	}
+
+	// Empty ClientMsgID (e.g. iOS Shortcuts hitting multiple keyword rules) deduplicates within 30s.
+	iosPayload := model.SMSReceivedPayload{
+		Slot:    1,
+		Address: "10086",
+		Body:    "【中国移动】验证码 654321",
+	}
+	ios1, insIos1, err := svc.IngestInboundSMS(ctx, dev.ID, iosPayload)
+	if err != nil || !insIos1 {
+		t.Fatalf("first iOS IngestInboundSMS failed: ins=%v err=%v", insIos1, err)
+	}
+	ios2, insIos2, err := svc.IngestInboundSMS(ctx, dev.ID, iosPayload)
+	if err != nil || insIos2 || ios2.ID != ios1.ID {
+		t.Fatalf("duplicate iOS IngestInboundSMS should deduplicate: ins=%v id1=%s id2=%s err=%v", insIos2, ios1.ID, ios2.ID, err)
+	}
+	if fwd.count() != 2 {
+		t.Fatalf("expected forwarder called twice total, got %d", fwd.count())
+	}
+
+	// Different body without ClientMsgID inserts normally.
+	_, insIos3, err := svc.IngestInboundSMS(ctx, dev.ID, model.SMSReceivedPayload{
+		Slot:    1,
+		Address: "10086",
+		Body:    "【中国移动】验证码 999888",
+	})
+	if err != nil || !insIos3 {
+		t.Fatalf("distinct iOS message should insert: ins=%v err=%v", insIos3, err)
+	}
 }

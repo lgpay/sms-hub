@@ -50,6 +50,19 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 ---
 
+## iOS 设备接入步骤（快捷指令）
+
+受限于 iOS 系统沙盒，第三方 App 无法后台监听系统短信，可通过 iPhone 自带 **快捷指令（iOS 17+ 支持免确认立即运行）** 直接推送到 `POST /api/device/sms`：
+
+1. 登录 Web 控制台 → **设备管理** → **新增设备**，切换到 **「iOS 快捷指令」** 选项卡获取推送 URL 与 `Authorization` 请求头。
+2. 打开 iPhone **快捷指令** → **自动化** → **+** → **信息**：
+   - 设置关键词触发（如信息包含 `验证码`、`【`，可按需建多条自动化），并选择 **立即运行**；
+   - 添加动作 **获取 URL 内容**：方法选 `POST`，添加 `Authorization: Bearer dev_...` 请求头；
+   - 请求体选 `JSON`，添加 `address`（选变量 **信息发件人**）、`body`（选变量 **信息内容**）、`slot`（数字 `1`）。
+3. 同一条短信若命中多条关键词自动化，服务端会在 30 秒内自动去重，不重复入库和转发。
+
+---
+
 ## 对外 REST API（`/api/v1/*`）
 
 在控制台 **API 与设置** 页面创建 `API Key` 后，在请求头携带 `Authorization: Bearer <API_KEY>`：
