@@ -193,6 +193,11 @@ func buildFeishuCard(msg ForwardMessage) map[string]any {
 		},
 		"elements": []any{
 			map[string]any{
+				"tag":  "div",
+				"text": map[string]any{"tag": "plain_text", "content": msg.Body},
+			},
+			map[string]any{"tag": "hr"},
+			map[string]any{
 				"tag": "div",
 				"fields": []any{
 					map[string]any{
@@ -208,11 +213,6 @@ func buildFeishuCard(msg ForwardMessage) map[string]any {
 						"text":     map[string]any{"tag": "lark_md", "content": "**时间**\n" + msg.FormatTime()},
 					},
 				},
-			},
-			map[string]any{"tag": "hr"},
-			map[string]any{
-				"tag":  "div",
-				"text": map[string]any{"tag": "plain_text", "content": msg.Body},
 			},
 		},
 	}
@@ -231,10 +231,11 @@ func buildFeishuPost(msg ForwardMessage) map[string]any {
 		"zh_cn": map[string]any{
 			"title": title,
 			"content": []any{
+				[]any{map[string]any{"tag": "text", "text": msg.Body}},
+				[]any{map[string]any{"tag": "text", "text": ""}},
 				[]any{map[string]any{"tag": "text", "text": "卡槽：" + msg.FormatSimLabel()}},
 				[]any{map[string]any{"tag": "text", "text": "号码：" + msg.Address}},
 				[]any{map[string]any{"tag": "text", "text": "时间：" + msg.FormatTime()}},
-				[]any{map[string]any{"tag": "text", "text": "内容：\n" + msg.Body}},
 			},
 		},
 	}

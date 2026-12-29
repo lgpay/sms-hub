@@ -168,21 +168,19 @@ func (w *WeComNotifier) postMessage(ctx context.Context, token string, msg Forwa
 }
 
 func formatWeComMarkdown(msg ForwardMessage) string {
-	title := "📩 收到新短信"
-	if msg.IsTest {
-		title = "🔔 来信 · 通道连通测试"
-	}
 	devName := strings.TrimSpace(msg.DeviceName)
 	if devName == "" {
 		devName = msg.DeviceID
 	}
-	return fmt.Sprintf(
-		"### %s\n> 设备：**%s**\n> 卡槽：**%s**\n> 号码：`%s`\n> 时间：%s\n\n%s",
-		title,
+	meta := fmt.Sprintf(
+		"> 设备：**%s** | 卡槽：**%s**\n> 号码：`%s` | 时间：%s",
 		devName,
 		msg.FormatSimLabel(),
 		msg.Address,
 		msg.FormatTime(),
-		msg.Body,
 	)
+	if msg.IsTest {
+		return fmt.Sprintf("%s\n\n> 🔔 来信 · 通道连通测试\n%s", msg.Body, meta)
+	}
+	return fmt.Sprintf("%s\n\n%s", msg.Body, meta)
 }

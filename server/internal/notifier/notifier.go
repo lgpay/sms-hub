@@ -58,25 +58,23 @@ func (m ForwardMessage) FormatTime() string {
 	return time.UnixMilli(ts).Local().Format("2006-01-02 15:04:05")
 }
 
-// FormatPlainText formats a unified notification body for text channels.
+// FormatPlainText formats a unified notification body for text channels, leading with SMS body for preview visibility.
 func (m ForwardMessage) FormatPlainText() string {
-	title := "📩 收到新短信"
-	if m.IsTest {
-		title = "🔔 来信 · 通道连通测试"
-	}
 	devName := strings.TrimSpace(m.DeviceName)
 	if devName == "" {
 		devName = m.DeviceID
 	}
-	return fmt.Sprintf(
-		"%s\n设备：%s\n卡槽：%s\n号码：%s\n时间：%s\n内容：\n%s",
-		title,
+	meta := fmt.Sprintf(
+		"设备：%s | 卡槽：%s\n号码：%s | 时间：%s",
 		devName,
 		m.FormatSimLabel(),
 		m.Address,
 		m.FormatTime(),
-		m.Body,
 	)
+	if m.IsTest {
+		return fmt.Sprintf("%s\n\n🔔 来信 · 通道连通测试\n%s", m.Body, meta)
+	}
+	return fmt.Sprintf("%s\n\n%s", m.Body, meta)
 }
 
 type cachedToken struct {
